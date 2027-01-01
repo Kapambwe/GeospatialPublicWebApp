@@ -40,7 +40,10 @@ export function addGeoJson(id, layerId, data, style) {
   }
   const layer = L.geoJSON(data ?? { type: 'FeatureCollection', features: [] }, {
     pane: paneName,
-    bubblingMouseEvents: false,
+    // Feature clicks must bubble to the map's identify handler. Without this,
+    // clicking a rendered GeoJSON shape only opens its popup and never runs
+    // the page-level identify workflow.
+    bubblingMouseEvents: true,
       style: feature => ({ color: layerStyle.strokeColor, fillColor: featureFillColor(feature), fillOpacity: layerStyle.fillOpacity, weight: layerStyle.weight }),
       pointToLayer: (feature, latLng) => L.circleMarker(latLng, { radius: layerStyle.pointRadius, color: layerStyle.strokeColor, fillColor: featureFillColor(feature), fillOpacity: layerStyle.fillOpacity, weight: layerStyle.weight }),
     onEachFeature: (feature, target) => {
