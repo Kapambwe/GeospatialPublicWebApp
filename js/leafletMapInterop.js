@@ -21,6 +21,13 @@ export function setView(id, latitude, longitude, zoom) {
   maps.get(id)?.map.setView([latitude, longitude], zoom, { animate: false });
 }
 
+export function projectLatLngToContainerPoint(id, latitude, longitude) {
+  const map = maps.get(id)?.map;
+  if (!map) throw new Error(`Map '${id}' is not initialized.`);
+  const point = map.latLngToContainerPoint([latitude, longitude]);
+  return { x: point.x, y: point.y };
+}
+
 export function addGeoJson(id, layerId, data, style) {
   const state = maps.get(id);
   if (!state) throw new Error(`Map '${id}' is not initialized.`);
