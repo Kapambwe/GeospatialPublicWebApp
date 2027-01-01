@@ -1105,6 +1105,78 @@ body {
   accent-color: var(--geo-accent);
 }
 
+.map-identify-results {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+  padding: 2px;
+  margin: 0;
+  list-style: none;
+}
+
+.map-identify-result {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  color: var(--geo-text-primary);
+  text-align: left;
+  background: var(--geo-bg-canvas);
+  border: 1px solid var(--geo-border);
+  border-radius: var(--geo-radius-sm);
+  cursor: pointer;
+}
+
+.map-identify-result span,
+.map-identify-detail p {
+  color: var(--geo-text-secondary);
+  font-size: 12px;
+}
+
+.map-identify-result.is-selected {
+  border-color: var(--geo-accent);
+  box-shadow: inset 3px 0 0 var(--geo-accent);
+}
+
+.map-identify-result:focus-visible {
+  outline: 2px solid var(--geo-accent);
+  outline-offset: 2px;
+}
+
+.map-identify-detail h3 {
+  margin: 5px 0 8px;
+  color: var(--geo-text-primary);
+  font-size: 15px;
+}
+
+.map-identify-detail details {
+  max-height: 150px;
+  overflow: auto;
+  color: var(--geo-text-secondary);
+  font-size: 12px;
+}
+
+.map-identify-detail dl {
+  display: grid;
+  grid-template-columns: minmax(100px, auto) minmax(120px, 1fr);
+  gap: 4px 10px;
+}
+
+.map-identify-detail dt {
+  color: var(--geo-text-muted);
+}
+
+.map-identify-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.map-identify-caveat {
+  padding-left: 9px;
+  border-left: 2px solid var(--geo-accent);
+}
+
 .landscape-bottom-controls .landscape-filter-section {
   display: grid;
   grid-template-columns: minmax(190px, 1.5fr) repeat(2, auto);
@@ -1197,6 +1269,89 @@ body {
   letter-spacing: 0.08em;
   color: var(--geo-text-muted);
 }
+
+.water-resources-page {
+  position: relative;
+  z-index: 1;
+  max-width: 1180px;
+  margin: 20px auto 100px;
+  padding: 0 20px;
+  color: var(--geo-text-primary);
+}
+
+.water-resources-page .geo-page-heading,
+.water-resources-page .geo-results-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.water-resources-page h1,
+.water-resources-page h2,
+.water-resources-page p { margin-top: 0; }
+.water-resources-page h1 { margin-bottom: 8px; font-size: clamp(25px, 3vw, 36px); }
+.water-resources-page .geo-eyebrow,
+.water-resources-page .geo-results-heading p { margin-bottom: 6px; color: var(--geo-text-muted); font-size: 12px; }
+.water-resources-page .geo-results-panel { margin-top: 20px; padding: 18px; border: 1px solid var(--geo-border); border-radius: 12px; background: color-mix(in srgb, var(--geo-bg-panel) 92%, transparent); }
+.water-resources-page .geo-search-field,
+.water-filter-panel label { display: grid; gap: 5px; color: var(--geo-text-secondary); font-size: 12px; }
+.water-resources-page input,
+.water-filter-panel select { min-width: 180px; padding: 8px 10px; color: var(--geo-text-primary); background: var(--geo-bg-canvas); border: 1px solid var(--geo-border); border-radius: 6px; }
+.water-resources-page .geo-action-button { padding: 9px 13px; color: var(--geo-text-primary); background: var(--geo-bg-panel); border: 1px solid var(--geo-border); border-radius: 7px; cursor: pointer; }
+.water-resources-page .geo-table-wrap { max-height: min(55vh, 580px); overflow: auto; border: 1px solid var(--geo-border); border-radius: 8px; }
+.water-resources-page .geo-data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.water-resources-page .geo-data-table th { position: sticky; top: 0; z-index: 1; text-align: left; color: var(--geo-text-secondary); background: var(--geo-bg-panel); }
+.water-resources-page .geo-data-table th,
+.water-resources-page .geo-data-table td { padding: 10px 12px; border-bottom: 1px solid var(--geo-border); }
+.water-resources-page .geo-data-table tr.is-selected { background: color-mix(in srgb, var(--geo-accent) 13%, transparent); }
+.water-resources-page .geo-table-row-link { padding: 0; color: var(--geo-accent); text-align: left; background: transparent; border: 0; text-decoration: underline; cursor: pointer; }
+.water-resources-page .geo-state-message,
+.water-resources-page .geo-partial-state { padding: 14px; color: var(--geo-text-secondary); }
+.water-resources-page .geo-state-error { color: #fecaca; }
+.water-resources-page .geo-selection-detail { display: grid; gap: 5px; margin-top: 12px; padding: 12px; border-left: 3px solid var(--geo-accent); background: var(--geo-bg-canvas); }
+.water-resources-page .geo-selection-detail span,
+.water-resources-page .geo-selection-detail p { color: var(--geo-text-secondary); font-size: 12px; }
+.water-filter-panel { min-width: 210px; max-width: 310px; }
+.water-type-options { display: grid; grid-template-columns: repeat(2, minmax(100px, 1fr)); gap: 8px; color: var(--geo-text-secondary); font-size: 12px; }
+.water-type-options label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.water-filter-panel p { max-width: 34ch; margin: 0; color: var(--geo-text-secondary); font-size: 12px; line-height: 1.5; }
+
+@media (max-width: 650px) {
+  .water-resources-page { margin-top: 12px; padding: 0 12px; }
+  .water-resources-page .geo-page-heading,
+  .water-resources-page .geo-results-heading { align-items: stretch; flex-direction: column; gap: 10px; }
+  .water-resources-page .geo-search-field input { width: 100%; }
+  .water-resources-page .geo-table-wrap { max-height: 50vh; }
+}
+
+.geo-catalogue-page { position: relative; z-index: 1; max-width: 1180px; margin: 22px auto 100px; padding: 0 20px; color: var(--geo-text-primary); }
+.geo-catalogue-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
+.geo-catalogue-heading h1 { margin: 0 0 8px; font-size: clamp(26px, 3vw, 36px); }
+.geo-catalogue-heading p { max-width: 62ch; margin: 0; color: var(--geo-text-secondary); }
+.geo-catalogue-eyebrow { margin-bottom: 8px !important; color: var(--geo-text-muted) !important; font-size: 11px; font-weight: 700; letter-spacing: .1em; }
+.geo-catalogue-count { display: grid; min-width: 145px; gap: 3px; padding: 12px 16px; border: 1px solid var(--geo-border); border-radius: 10px; background: var(--geo-bg-panel); text-align: center; }
+.geo-catalogue-count strong { font-size: 25px; }
+.geo-catalogue-count span { color: var(--geo-text-muted); font-size: 11px; }
+.geo-catalogue-state { display: grid; justify-items: center; gap: 12px; max-width: 760px; margin: 28px auto; padding: clamp(22px, 5vw, 42px); border: 1px solid var(--geo-border); border-radius: 14px; background: color-mix(in srgb, var(--geo-bg-panel) 94%, transparent); text-align: center; }
+.geo-catalogue-state h2 { margin: 0; font-size: 20px; }
+.geo-catalogue-state p { max-width: 62ch; margin: 0; color: var(--geo-text-secondary); line-height: 1.6; }
+.geo-catalogue-state button { padding: 8px 12px; color: var(--geo-text-primary); background: var(--geo-bg-canvas); border: 1px solid var(--geo-border); border-radius: 7px; cursor: pointer; }
+.geo-catalogue-empty-icon { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid var(--geo-border); border-radius: 50%; color: var(--geo-accent); font-size: 22px; }
+.geo-catalogue-error { color: #fecaca; }
+.geo-catalogue-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.geo-catalogue-card { display: flex; min-height: 280px; flex-direction: column; gap: 12px; padding: 17px; border: 1px solid var(--geo-border); border-radius: 12px; background: color-mix(in srgb, var(--geo-bg-panel) 96%, transparent); }
+.geo-catalogue-card h2 { margin: 0; font-size: 17px; line-height: 1.3; }
+.geo-catalogue-card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.geo-catalogue-category, .geo-catalogue-quality { padding: 4px 8px; border: 1px solid var(--geo-border); border-radius: 999px; color: var(--geo-text-secondary); font-size: 11px; }
+.geo-catalogue-quality { color: var(--geo-accent); }
+.geo-catalogue-description { margin: 0; color: var(--geo-text-secondary); font-size: 13px; line-height: 1.5; }
+.geo-catalogue-meta { display: grid; gap: 8px; margin: 0; }
+.geo-catalogue-meta div { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; font-size: 12px; }
+.geo-catalogue-meta dt { color: var(--geo-text-muted); }
+.geo-catalogue-meta dd { min-width: 0; margin: 0; color: var(--geo-text-primary); overflow-wrap: anywhere; }
+.geo-catalogue-details { display: flex; justify-content: space-between; width: 100%; margin-top: auto; padding: 9px 0 0; color: var(--geo-accent); background: transparent; border: 0; border-top: 1px solid var(--geo-border); cursor: pointer; font-weight: 600; text-align: left; }
+@media (max-width: 650px) { .geo-catalogue-page { margin-top: 12px; padding: 0 12px; } .geo-catalogue-heading { align-items: stretch; flex-direction: column; } .geo-catalogue-count { align-self: flex-start; } }
 
 .geo-stats-bars {
   display: flex;

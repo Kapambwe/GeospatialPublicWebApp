@@ -12,7 +12,7 @@ export function initialize(id, options) {
     attribution: options.attribution,
     crossOrigin: true
   }).addTo(map);
-  maps.set(id, { map, layers: new Map(), panes: new Map() });
+  maps.set(id, { map, layers: new Map(), panes: new Map(), mapClickHandler: null });
   // Blazor may render the map after a layout transition; recalculate its size.
   requestAnimationFrame(() => map.invalidateSize({ pan: false }));
 }
@@ -164,10 +164,18 @@ export function syncUrlHash(id, state) {
 export function registerMapClick(id, dotNetRef) {
   const entry = maps.get(id);
   if (!entry) return;
-  entry.map.off("click");
-  entry.map.on("click", (e) => {
+  if (entry.mapClickHandler) entry.map.off("click", entry.mapClickHandler);
+  entry.mapClickHandler = (e) => {
     dotNetRef.invokeMethodAsync("OnMapClicked", e.latlng.lat, e.latlng.lng);
-  });
+  };
+  entry.map.on("click", entry.mapClickHandler);
+}
+
+export function unregisterMapClick(id) {
+  const entry = maps.get(id);
+  if (!entry?.mapClickHandler) return;
+  entry.map.off("click", entry.mapClickHandler);
+  entry.mapClickHandler = null;
 }
 
 export function invalidateSize(id) {
@@ -258,6 +266,12 @@ export function zoomIn(id) { maps.get(id)?.map.zoomIn(); }
 export function zoomOut(id) { maps.get(id)?.map.zoomOut(); }
 export function resetNativeZoom(id) { maps.get(id)?.map.setZoom(14); }
 export function copyShareUrl() { return navigator.clipboard.writeText(window.location.href); }
+
+export function focusElement(elementId) {
+  const element = document.getElementById(elementId);
+  if (!element) return;
+  element.focus({ preventScroll: false });
+}
 
 export function registerZoomListener(id, dotNetRef) {
   const map = maps.get(id)?.map;
