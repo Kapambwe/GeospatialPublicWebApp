@@ -99,8 +99,8 @@ if ([string]::IsNullOrWhiteSpace($SiteDirectory)) { throw 'SiteDirectory is requ
 $resolvedSite = [IO.Path]::GetFullPath($SiteDirectory)
 & (Join-Path $deploymentDirectory 'Test-GeospatialPublicWebAppGitHubPages.ps1') -SiteDirectory $resolvedSite -PagesBasePath $PagesBasePath -StaticApiBaseUrl $StaticApiBaseUrl
 
-Set-GitHubPagesBranchSource -RepositoryName $Repository -PagesBranch $Branch
 Publish-SiteBranch -BuiltSite $resolvedSite -RemoteRepository $RepositoryUrl -PublishBranch $Branch
+Set-GitHubPagesBranchSource -RepositoryName $Repository -PagesBranch $Branch
 
 $siteUrl = [uri]"https://$($Repository.Split('/')[0]).github.io/$($Repository.Split('/')[1])/"
 $publishedRoot = $siteUrl.AbsoluteUri.TrimEnd('/')
