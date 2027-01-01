@@ -1,0 +1,63 @@
+@page "/agriculture/passport-origin"
+@implements IAsyncDisposable
+@using System.Text.Json
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@inject IAgricultureService AgricultureService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+
+<PageTitle>Production origin | GeoAtlas</PageTitle>
+<FluentStack Orientation="Orientation.Vertical" Style="padding:24px; max-width:1200px; margin:auto;">
+    <div class="page-heading"><div><div class="eyebrow">PUBLIC AGRICULTURE VERIFICATION</div><h1>Where the crop was grown</h1><p>Enter a published passport identifier to view its generalized production origin. This is not a land-ownership or tenure boundary.</p></div></div>
+    @if (loading) { <FluentProgressRing /> }
+    else if (origin is null && searched) { <FluentMessageBar Intent="MessageIntent.Warning">No publication-safe origin was found for this passport.</FluentMessageBar> }
+    @if (origin is not null)
+    {
+        <FluentCard><strong>@origin.CommodityType</strong> · @origin.Status · @origin.District, @origin.Province · @origin.AreaHectares.ToString("0.##") ha · @origin.ValidationStatus<br /><small>@origin.PrivacyNote</small></FluentCard>
+        <div id="agriculture-passport-origin-map" class="map-surface" style="height:420px"><div class="map-caption">Generalized production origin</div></div>
+        @if (origin.H3Cells.Count > 0) { <FluentCard><strong>Public H3 origin cells:</strong> @string.Join(", ", origin.H3Cells)</FluentCard> }
+    }
+</FluentStack>
+
+@code {
+    [SupplyParameterFromQuery] public string? Passport { get; set; }
+    private string PassportId { get; set; } = string.Empty;
+    private GeospatialPublicWebApp.Models.AgriculturePassportOrigin? origin;
+    private bool loading;
+    private bool searched;
+    private bool mapInitialized;
+    protected override void OnInitialized() => BottomPanel.SetContent(SearchControls);
+    private RenderFragment SearchControls => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">PRODUCTION ORIGIN LOOKUP</div><FluentTextField @bind-Value="PassportId" Placeholder="Passport identifier" /><FluentButton Appearance="Appearance.Accent" Disabled="@loading" @onclick="LoadAsync">@(loading ? "Searching…" : "Show origin")</FluentButton></div><div class="geo-bottom-section"><div class="geo-bottom-kicker">PRIVACY</div><span>Only generalized, publication-safe origin geometry is shown.</span></div></div>;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(Passport)) { PassportId = Passport; await LoadAsync(); }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (string.IsNullOrWhiteSpace(PassportId)) return;
+        if (mapInitialized)
+        {
+            await MapInterop.ClearAsync("agriculture-passport-origin-map");
+            await MapInterop.DisposeMapAsync("agriculture-passport-origin-map");
+            mapInitialized = false;
+        }
+        loading = true; searched = true; origin = await AgricultureService.GetPassportOriginAsync(PassportId); loading = false;
+        if (origin is not null) await InvokeAsync(StateHasChanged);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (origin is null || mapInitialized || string.IsNullOrWhiteSpace(origin.GeneralizedGeometryJson)) return;
+        mapInitialized = true;
+        await MapInterop.InitializeAsync("agriculture-passport-origin-map", new MapOptions(-13.13, 27.85, 7, "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap contributors"));
+        using var geometry = JsonDocument.Parse(origin.GeneralizedGeometryJson);
+        var feature = JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { id = origin.PassportId, privacy = "GENERALIZED", status = origin.Status } });
+        await MapInterop.AddGeoJsonAsync("agriculture-passport-origin-map", "agriculture-passport-origin", new GeoJsonFeatureCollection([feature]), new LayerStyle("#8fbc5a", "#8fbc5a", .2, 3));
+    }
+
+    public async ValueTask DisposeAsync() { BottomPanel.SetContent(null); if (mapInitialized) await MapInterop.DisposeMapAsync("agriculture-passport-origin-map"); }
+}

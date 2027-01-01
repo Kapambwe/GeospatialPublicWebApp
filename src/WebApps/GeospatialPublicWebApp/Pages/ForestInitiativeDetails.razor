@@ -1,0 +1,110 @@
+@page "/forests/initiatives/{PublicId}"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@using System.Text.Json
+@inject IForestInitiativeService InitiativeService
+@inject IForestCarbonService CarbonService
+@inject NavigationManager Navigation
+@inject IGeospatialLayerService LayerService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+@implements IAsyncDisposable
+@implements IDisposable
+
+<PageTitle>Forest initiative</PageTitle>
+<FluentStack Orientation="Orientation.Vertical" Style="padding:24px; max-width:1100px; margin:auto;">
+    @if (loading) { <FluentProgressRing /> }
+    else if (detail is null) { <FluentMessageBar Intent="MessageIntent.Warning">Initiative not found or not publicly published.</FluentMessageBar> }
+    else {
+        <h1>@detail.Initiative.Name</h1>
+        <p>@detail.Initiative.Summary</p>
+        <p><strong>Status:</strong> @detail.Initiative.Status · <strong>Evidence:</strong> @detail.Initiative.Quality</p>
+        <h2>Geography analysis</h2>
+        <p>Explore publication-safe features within the initiative analysis area.</p>
+        <div id="forest-initiative-analysis-map" class="map-surface" style="height:440px; margin:12px 0;"><div class="map-caption">Initiative geography · publication-safe context layers</div></div>
+        <h2>MRV timeline</h2>
+        @if (detail.Indicators.Count == 0) { <p>No public indicators have been reported for this initiative.</p> }
+        else {
+            <div class="initiative-timeline">
+                @foreach (var indicator in detail.Indicators.OrderBy(x => x.PeriodStart)) {
+                    <FluentCard Style="margin-bottom:8px">
+                        <strong>@indicator.DisplayName</strong>
+                        <span>@indicator.Value @indicator.Unit</span>
+                        <div>@indicator.PeriodStart.ToString("yyyy-MM-dd") – @indicator.PeriodEnd.ToString("yyyy-MM-dd") · @indicator.Quality</div>
+                        <small>@indicator.Methodology</small>
+                    </FluentCard>
+                }
+            </div>
+        }
+        <h2>Indicators</h2>
+        <FluentDataGrid Items="detail.Indicators.AsQueryable()" TGridItem="PublicForestInitiativeIndicator"><PropertyColumn Property="@(x => x.DisplayName)" Title="Indicator" /><PropertyColumn Property="@(x => x.Value)" Title="Value" /><PropertyColumn Property="@(x => x.Unit)" Title="Unit" /><PropertyColumn Property="@(x => x.Quality)" Title="Quality" /></FluentDataGrid>
+        <h2>Sources</h2>
+        @foreach (var source in detail.Sources) { <FluentCard Style="margin-bottom:8px"><a href="@source.Url" target="_blank" rel="noopener">@source.Title</a><div>@source.Publisher · @source.EvidenceStatus</div><small>@source.CitationText</small></FluentCard> }
+        <h2>MRV evidence</h2>
+        @if (mrvEvidence.Count == 0) { <p>No public MRV evidence has been reported.</p> } else { <FluentDataGrid Items="mrvEvidence.AsQueryable()" TGridItem="PublicForestMrvEvidence"><PropertyColumn Property="@(x => x.IndicatorCode)" Title="Indicator" /><PropertyColumn Property="@(x => x.ObservationPeriod)" Title="Period" /><PropertyColumn Property="@(x => x.CalculationMethod)" Title="Method" /><PropertyColumn Property="@(x => x.CalculationVersion)" Title="Version" /><PropertyColumn Property="@(x => x.ConfidenceScore)" Title="Confidence" /><PropertyColumn Property="@(x => x.VerificationStatus)" Title="Verification" /><PropertyColumn Property="@(x => x.PublicArtifactId)" Title="Public artefact" /></FluentDataGrid> }
+        <h2>Carbon-accounting controls</h2>
+        <p class="map-caption">Missing assessments are shown explicitly. These controls are analytical evidence and do not constitute independent credit verification.</p>
+        <FluentDataGrid Items="controls.AsQueryable()" TGridItem="PublicForestCarbonControl"><PropertyColumn Property="@(x => x.ControlCode)" Title="Control" /><PropertyColumn Property="@(x => x.Status)" Title="Status" /><PropertyColumn Property="@(x => x.ConfidenceScore)" Title="Confidence" /><PropertyColumn Property="@(x => x.Methodology)" Title="Methodology" /></FluentDataGrid>
+    }
+</FluentStack>
+
+@code {
+    [Parameter] public string PublicId { get; set; } = string.Empty;
+    private PublicForestInitiativeDetail? detail;
+    private IReadOnlyList<PublicForestMrvEvidence> mrvEvidence = [];
+    private IReadOnlyList<PublicForestCarbonControl> controls = [];
+    private bool loading = true;
+    private bool mapInitialized;
+    private GeoBoundingBox analysisExtent = new(21, -18, 33, -8);
+    private readonly IReadOnlyList<(string Id, string Name, string Color)> analysisLayers = [
+        ("council", "Properties and land parcels", "#b18cff"),
+        ("roads", "Roads and transport", "#f59e0b"),
+        ("water", "Waterbodies and resources", "#38bdf8"),
+        ("settlements", "Settlements", "#ef4444"),
+        ("protected-areas", "Protected areas", "#41c77d")];
+    private readonly Dictionary<string, bool> visibleLayers = new();
+    protected override void OnInitialized() => BottomPanel.SetContent(InitiativeTools);
+    private RenderFragment InitiativeTools => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">INITIATIVE MAP LAYERS</div>@foreach (var layer in analysisLayers) { <label><input type="checkbox" checked="@visibleLayers.GetValueOrDefault(layer.Id)" @onchange="@(e => ToggleLayerAsync(layer, e))" /> @layer.Name</label> }</div><div class="geo-bottom-section"><div class="geo-bottom-kicker">TIME SERIES</div><FluentButton Appearance="Appearance.Accent" @onclick="OpenSatelliteTimeline">Compare satellite timelines</FluentButton><span>@(detail?.Indicators.Count ?? 0) published indicators</span><span>@mrvEvidence.Count MRV evidence records · @controls.Count accounting controls</span></div></div>;
+    protected override async Task OnParametersSetAsync() { loading = true; detail = await InitiativeService.GetAsync(PublicId); mrvEvidence = detail is null ? [] : await InitiativeService.GetMrvEvidenceAsync(PublicId); controls = detail is null ? [] : await CarbonService.GetAccountingControlsAsync(PublicId); loading = false; }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || detail is null || mapInitialized) return;
+        mapInitialized = true;
+        await MapInterop.InitializeAsync("forest-initiative-analysis-map", new MapOptions(-13.13, 27.85, 7, "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap contributors"));
+        if (!string.IsNullOrWhiteSpace(detail.Initiative.GeometryJson))
+        {
+            using var geometry = JsonDocument.Parse(detail.Initiative.GeometryJson);
+            analysisExtent = GetBounds(geometry.RootElement);
+            var feature = JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { name = detail.Initiative.Name, privacy = detail.Initiative.GeometryPrivacy } });
+            await MapInterop.AddGeoJsonAsync("forest-initiative-analysis-map", "initiative-boundary", new GeoJsonFeatureCollection([feature]), new LayerStyle("#41c77d", "#41c77d", .12, 3));
+        }
+    }
+    private async Task ToggleLayerAsync((string Id, string Name, string Color) layer, ChangeEventArgs args)
+    {
+        var visible = args.Value is bool value && value;
+        visibleLayers[layer.Id] = visible;
+        if (visible)
+        {
+            var data = await LayerService.QueryLayerAsync(layer.Id, new SpatialQuery(BoundingBox: analysisExtent, PageSize: 100));
+            await MapInterop.AddGeoJsonAsync("forest-initiative-analysis-map", layer.Id, data, new LayerStyle(layer.Color, layer.Color, .22, 2));
+        }
+        else await MapInterop.RemoveLayerAsync("forest-initiative-analysis-map", layer.Id);
+    }
+    public async ValueTask DisposeAsync() { if (mapInitialized) await MapInterop.DisposeMapAsync("forest-initiative-analysis-map"); }
+    public void Dispose() => BottomPanel.SetContent(null);
+    private void OpenSatelliteTimeline() => Navigation.NavigateTo($"/satellite-timeline?initiative={Uri.EscapeDataString(PublicId)}");
+    private static GeoBoundingBox GetBounds(JsonElement geometry)
+    {
+        var points = new List<(double Lon, double Lat)>();
+        if (geometry.TryGetProperty("coordinates", out var coordinates)) CollectCoordinates(coordinates, points);
+        return points.Count == 0 ? new(21, -18, 33, -8) : new(points.Min(x => x.Lon), points.Min(x => x.Lat), points.Max(x => x.Lon), points.Max(x => x.Lat));
+    }
+    private static void CollectCoordinates(JsonElement value, List<(double Lon, double Lat)> points)
+    {
+        if (value.ValueKind != JsonValueKind.Array) return;
+        var values = value.EnumerateArray().ToArray();
+        if (values.Length >= 2 && values[0].ValueKind == JsonValueKind.Number && values[1].ValueKind == JsonValueKind.Number) { points.Add((values[0].GetDouble(), values[1].GetDouble())); return; }
+        foreach (var child in values) CollectCoordinates(child, points);
+    }
+}

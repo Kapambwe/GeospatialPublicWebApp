@@ -1,0 +1,92 @@
+@page "/analysis"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@implements IAsyncDisposable
+@inject IGeospatialAnalysisService AnalysisService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+
+<PageTitle>Public analysis | GeoAtlas</PageTitle>
+
+<MapPopover Visible="@popoverVisible"
+            Title="@popoverTitle"
+            Rows="@resultRows"
+            OnClose="@(() => popoverVisible = false)" />
+
+<div class="geo-attribution-bar">
+    Spatial Analysis · Background Map Active
+</div>
+
+<div class="geo-scale-bar">
+    <span><strong>@(isRunning ? "Running…" : "Ready")</strong> | Mode: @activeMode</span>
+</div>
+
+@code {
+    private string activeMode = "land";
+    private bool isRunning;
+    private bool popoverVisible = true;
+    private string popoverTitle = "Lat -17.751 Lon -57.316 · Analysis";
+    private IReadOnlyList<MapPopover.MapPopoverRow> resultRows = new[]
+    {
+        new MapPopover.MapPopoverRow("2025", "Rangeland (64%)", "#e3c598", true),
+        new MapPopover.MapPopoverRow("2024", "Flooded Vegetation (24%)", "#88d4ab"),
+        new MapPopover.MapPopoverRow("2023", "Forest Canopy (12%)", "#2d6a4f")
+    };
+
+    protected override void OnInitialized() => BottomPanel.SetContent(AnalysisControls);
+    private RenderFragment AnalysisControls => @<div class="geo-bottom-controls">
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">ANALYSIS DOMAIN</div>
+            <div class="geo-bottom-button-row">
+                <button type="button" class="geo-bottom-tab @(activeMode == "land" ? "is-active" : "")" @onclick='() => RunAnalysisAsync("land")'>Land cover</button>
+                <button type="button" class="geo-bottom-tab @(activeMode == "water" ? "is-active" : "")" @onclick='() => RunAnalysisAsync("water")'>Water</button>
+                <button type="button" class="geo-bottom-tab @(activeMode == "forest" ? "is-active" : "")" @onclick='() => RunAnalysisAsync("forest")'>Forests</button>
+                <button type="button" class="geo-bottom-tab @(activeMode == "mining" ? "is-active" : "")" @onclick='() => RunAnalysisAsync("mining")'>Mining</button>
+            </div>
+        </div>
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">RESULTS</div><span>@(isRunning ? "Analysis running…" : $"{resultRows.Count} summary rows")</span></div>
+    </div>;
+
+    private async Task RunAnalysisAsync(string mode)
+    {
+        activeMode = mode;
+        isRunning = true;
+        popoverVisible = true;
+        popoverTitle = $"Analysis · {mode.ToUpperInvariant()}";
+
+        resultRows = mode switch
+        {
+            "water" => new[]
+            {
+                new MapPopover.MapPopoverRow("Surface", "Open Water (31%)", "#56c2e6", true),
+                new MapPopover.MapPopoverRow("Wetland", "Flooded Veg (42%)", "#88d4ab"),
+                new MapPopover.MapPopoverRow("Buffer", "Riparian Zone (27%)", "#3a86ff")
+            },
+            "forest" => new[]
+            {
+                new MapPopover.MapPopoverRow("Dense", "Primary Forest (58%)", "#2d6a4f", true),
+                new MapPopover.MapPopoverRow("Edge", "Secondary Growth (29%)", "#52b788"),
+                new MapPopover.MapPopoverRow("Alert", "Cleared Patch (13%)", "#e76f51")
+            },
+            "mining" => new[]
+            {
+                new MapPopover.MapPopoverRow("Active", "Disturbed Ground (18%)", "#e76f51", true),
+                new MapPopover.MapPopoverRow("Permit", "Cadastre Block (52%)", "#f4a261"),
+                new MapPopover.MapPopoverRow("Buffer", "Intact周边 (30%)", "#88d4ab")
+            },
+            _ => new[]
+            {
+                new MapPopover.MapPopoverRow("2025", "Rangeland (64%)", "#e3c598", true),
+                new MapPopover.MapPopoverRow("2024", "Flooded Vegetation (24%)", "#88d4ab"),
+                new MapPopover.MapPopoverRow("2023", "Forest Canopy (12%)", "#2d6a4f")
+            }
+        };
+
+        await Task.CompletedTask;
+        isRunning = false;
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public void Dispose() => BottomPanel.SetContent(null);
+}

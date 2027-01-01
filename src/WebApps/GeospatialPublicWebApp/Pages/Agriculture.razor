@@ -1,0 +1,54 @@
+@page "/agriculture"
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services.Interfaces
+@inject IAgricultureService AgricultureService
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+<PageTitle>Agriculture analysis | GeoAtlas</PageTitle>
+
+<div class="geo-attribution-bar">
+    Agriculture Analysis · Publication-safe records
+</div>
+
+<div class="geo-scale-bar">
+    <span><strong>Observations: @observations.Total</strong> | Crops: @crops.Total</span>
+</div>
+
+@code {
+    private string search = string.Empty;
+    private PagedResult<AgricultureFieldObservation> observations = new([],0,1,25);
+    private PagedResult<PublicGeoFeature<AgricultureProperties>> crops = new([],0,1,25);
+    private bool loading = true;
+    private string? error;
+    protected override void OnInitialized() => BottomPanel.SetContent(AgricultureControls);
+    protected override async Task OnInitializedAsync() => await SearchAsync();
+    private RenderFragment AgricultureControls => @<div class="geo-bottom-controls">
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">AGRICULTURE · SEARCH</div>
+            <input @bind="search" @bind:event="oninput" placeholder="Search crop or observation" />
+            <FluentButton Appearance="Appearance.Accent" Disabled="@loading" @onclick="SearchAsync">@(loading ? "Loading…" : "Search")</FluentButton>
+        </div>
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">PUBLISHED OBSERVATIONS (@observations.Total)</div>
+            @if (error is not null) { <span role="alert">@error</span> }
+            @foreach (var row in observations.Items.Take(8)) { <span>@row.ObservationType · @row.CropType · @row.Value @row.Unit</span> }
+            <span>Crop summaries: @crops.Total</span>
+        </div>
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">TOOLS</div><FluentButton Appearance="Appearance.Outline" Href="analysis">Productivity analysis</FluentButton><FluentButton Appearance="Appearance.Outline" Href="agriculture/passport-origin">Verify origin</FluentButton></div>
+    </div>;
+    private async Task SearchAsync()
+    {
+        loading = true; error = null;
+        try
+        {
+            var query = new SpatialQuery(Search: search, Domains: [GeoDomain.Agriculture], PageSize: 100);
+            var observationsTask = AgricultureService.SearchFieldObservationsAsync(query);
+            var cropsTask = AgricultureService.SearchObservationsAsync(query);
+            await Task.WhenAll(observationsTask, cropsTask);
+            observations = await observationsTask;
+            crops = await cropsTask;
+        }
+        catch (Exception ex) { error = $"Agriculture data could not be loaded: {ex.Message}"; }
+        finally { loading = false; }
+    }
+    public void Dispose() => BottomPanel.SetContent(null);
+}

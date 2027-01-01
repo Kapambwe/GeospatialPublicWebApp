@@ -1,0 +1,2 @@
+<FluentCard Class="@($"domain-card {Accent}")"><div class="domain-icon">@Icon</div><div class="card-kicker">@Title.ToUpperInvariant()</div><h3>@Title</h3><p>@Summary</p><FluentButton Appearance="Appearance.Stealth" Href="@Href">Explore domain →</FluentButton></FluentCard>
+@code { [Parameter] public string Title { get; set; } = ""; [Parameter] public string Summary { get; set; } = ""; [Parameter] public string Accent { get; set; } = ""; [Parameter] public string Href { get; set; } = ""; [Parameter] public string Icon { get; set; } = ""; }

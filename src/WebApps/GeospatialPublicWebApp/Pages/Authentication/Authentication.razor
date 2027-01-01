@@ -1,0 +1,8 @@
+@page "/authentication/{Action}"
+@using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@using GeospatialPublicWebApp.Services
+@attribute [AllowAnonymous]
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+<RemoteAuthenticatorView Action="@Action" />
+@code { [Parameter] public string Action { get; set; } = "login"; protected override void OnInitialized() => BottomPanel.SetContent(AuthTools); private RenderFragment AuthTools => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">ACCOUNT ACCESS</div><span>@Action in progress through the configured identity provider.</span></div><div class="geo-bottom-section"><FluentButton Appearance="Appearance.Outline" Href="/">Return to GeoAtlas</FluentButton></div></div>; public void Dispose() => BottomPanel.SetContent(null); }

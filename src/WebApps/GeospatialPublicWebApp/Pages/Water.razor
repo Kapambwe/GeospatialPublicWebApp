@@ -1,0 +1,78 @@
+@page "/water"
+@implements IAsyncDisposable
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@using System.Text.Json
+@inject IWaterService WaterService
+@inject IMapInteropService MapInterop
+@inject NavigationManager Navigation
+@inject BottomPanelState BottomPanel
+
+<PageTitle>Waterbodies | GeoAtlas</PageTitle>
+
+<div class="geo-attribution-bar">
+    Waterbodies · generalized public geometry · Risk: blue normal, amber watch, red alert
+</div>
+@code {
+    private string search = string.Empty; private string featureType = string.Empty; private bool loading = true; private bool initialized; private bool showRisk; private bool showH3; private bool showCatchments; private bool showFeatures; private bool showGeometries; private string? error; private PagedResult<PublicWaterbody> waterbodies = new([], 0, 1, 25); private PagedResult<PublicWaterFeature> features = new([], 0, 1, 100); private PagedResult<PublicWaterGeometry> geometries = new([], 0, 1, 100); private PublicWaterQualitySummary? quality; private PublicWaterLevelSummary? levels; private PublicWaterRiskSummary? risk; private PublicWaterIndicators? indicators; private IReadOnlyList<PublicWaterAnalysisProduct> analysisProducts = []; private IReadOnlyList<PublicWaterCatchment> catchments = []; private IReadOnlyList<PublicWaterH3Cell> h3Cells = [];
+    protected override async Task OnInitializedAsync() { quality = await WaterService.GetQualitySummaryAsync(); levels = await WaterService.GetLevelSummaryAsync(); risk = await WaterService.GetRiskSummaryAsync(); indicators = await WaterService.GetIndicatorsAsync(); analysisProducts = await WaterService.GetAnalysisProductsAsync(); catchments = await WaterService.GetCatchmentsAsync(); h3Cells = await WaterService.GetH3Async(); await LoadAsync(); }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        initialized = true;
+        BottomPanel.SetContent(BottomContent);
+        await RenderMapAsync();
+    }
+
+    private RenderFragment BottomContent => __builder =>
+    {
+        <div class="geo-bottom-section" style="min-width:240px;">
+            <div class="geo-bottom-kicker">WATER SYSTEMS · SEARCH</div>
+            <div style="display:flex;gap:6px;">
+                <input @bind="search" placeholder="Search waterbody or catchment" style="flex:1;padding:5px 8px;background:var(--geo-bg-canvas);color:var(--geo-text-primary);border:1px solid var(--geo-border);border-radius:4px;font-size:12px;" />
+                <button type="button" @onclick="LoadAsync" style="padding:5px 10px;background:var(--geo-accent);color:#04141d;font-weight:600;border:none;border-radius:4px;cursor:pointer;font-size:12px;">Search</button>
+            </div>
+            <div style="display:flex;gap:6px;">
+                <input @bind="featureType" placeholder="Feature type (river, wetland)" style="flex:1;padding:5px 8px;background:var(--geo-bg-canvas);color:var(--geo-text-primary);border:1px solid var(--geo-border);border-radius:4px;font-size:12px;" />
+                <button type="button" @onclick="LoadFeaturesAsync" style="padding:5px 8px;background:transparent;color:var(--geo-text-primary);border:1px solid var(--geo-border);border-radius:4px;cursor:pointer;font-size:12px;">Load</button>
+            </div>
+        </div>
+        <div class="geo-bottom-section" style="flex:1;font-size:12px;color:var(--geo-text-secondary);gap:4px;">
+            <div class="geo-bottom-kicker">PUBLIC WATER METRICS (@waterbodies.Items.Count waterbodies)</div>
+            @if (quality is not null) { <div><strong>Quality:</strong> @quality.OverallStatus · index @quality.AverageQualityIndex · @quality.ReportingStations stations</div> }
+            @if (levels is not null) { <div><strong>Levels:</strong> @levels.RiskStatus · @levels.AverageLevel @levels.Unit · anomaly @levels.AverageAnomaly</div> }
+            @if (risk is not null) { <div><strong>Risk:</strong> @risk.RiskStatus · @risk.WatchCount watch · @risk.AlertCount alert</div> }
+            @if (indicators is not null) { <div style="color:var(--geo-text-muted);"><strong>Indicators:</strong> flood @indicators.FloodStatus · drought @indicators.DroughtStatus · erosion @indicators.ErosionStatus</div> }
+        </div>
+        @if (waterbodies.Items.Count > 0)
+        {
+            <div class="geo-bottom-section">
+                <button type="button" @onclick="OpenSatelliteTimeline" style="padding:6px 10px;background:transparent;color:var(--geo-accent);border:1px solid var(--geo-border);border-radius:4px;cursor:pointer;font-size:12px;">Compare timeline →</button>
+            </div>
+        }
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">MAP LAYERS</div>
+            <button type="button" class="geo-bottom-tab @(showRisk ? "is-active" : "")" @onclick="ToggleRiskLayerAsync">@(showRisk ? "✓ Risk" : "Risk")</button>
+            <button type="button" class="geo-bottom-tab @(showH3 ? "is-active" : "")" @onclick="ToggleH3LayerAsync">@(showH3 ? "✓ H3" : "H3")</button>
+            <button type="button" class="geo-bottom-tab @(showCatchments ? "is-active" : "")" @onclick="ToggleCatchmentLayerAsync">@(showCatchments ? "✓ Catchments" : "Catchments")</button>
+            <button type="button" class="geo-bottom-tab @(showFeatures ? "is-active" : "")" @onclick="ToggleFeatureLayerAsync">@(showFeatures ? "✓ Hydrology" : "Hydrology")</button>
+            <button type="button" class="geo-bottom-tab @(showGeometries ? "is-active" : "")" @onclick="ToggleGeometryLayerAsync">@(showGeometries ? "✓ Geometry" : "Geometry")</button>
+        </div>
+    };
+    private async Task LoadAsync() { loading = true; error = null; try { waterbodies = await WaterService.SearchWaterbodiesAsync(search); if (initialized) await RenderMapAsync(); } catch (Exception ex) { error = $"Waterbodies could not be loaded: {ex.Message}"; } finally { loading = false; } }
+    private async Task ToggleRiskLayerAsync() { showRisk = !showRisk; if (showRisk) await RenderRiskLayerAsync(); else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-risk"); }
+    private async Task ToggleH3LayerAsync() { showH3 = !showH3; if (showH3) await RenderH3LayerAsync(); else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-h3"); }
+    private async Task ToggleCatchmentLayerAsync() { showCatchments = !showCatchments; if (showCatchments) await RenderCatchmentLayerAsync(); else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-catchments"); }
+    private async Task LoadFeaturesAsync() { features = await WaterService.SearchFeaturesAsync(featureType, search); if (initialized && showFeatures) await RenderFeatureLayerAsync(); }
+    private async Task ToggleFeatureLayerAsync() { showFeatures = !showFeatures; if (showFeatures) { if (features.Items.Count == 0) features = await WaterService.SearchFeaturesAsync(featureType, search); await RenderFeatureLayerAsync(); } else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-features"); }
+    private async Task ToggleGeometryLayerAsync() { showGeometries = !showGeometries; if (showGeometries) { if (geometries.Items.Count == 0) geometries = await WaterService.SearchGeometriesAsync(null, search); await RenderGeometryLayerAsync(); } else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-authoritative-geometries"); }
+    private void OpenSatelliteTimeline() => Navigation.NavigateTo($"/satellite-timeline?waterbody={Uri.EscapeDataString(waterbodies.Items[0].PublicId)}");
+    private async Task RenderMapAsync() { var features = waterbodies.Items.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => { using var geometry = JsonDocument.Parse(x.GeometryJson!); return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { id = x.PublicId, name = x.Name, type = x.WaterBodyType, catchment = x.Catchment, quality = x.QualityStatus, privacy = x.GeometryPrivacy.ToString() } }); }).ToArray(); await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", "public-waterbodies", new GeoJsonFeatureCollection(features), new LayerStyle("#38bdf8", "#38bdf8", .3, 3)); if (showRisk) await RenderRiskLayerAsync(); }
+    private async Task RenderRiskLayerAsync() { var features = waterbodies.Items.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => { using var geometry = JsonDocument.Parse(x.GeometryJson!); var risk = x.QualityStatus?.Contains("alert", StringComparison.OrdinalIgnoreCase) == true ? "#ef4444" : x.QualityStatus?.Contains("watch", StringComparison.OrdinalIgnoreCase) == true ? "#f4b942" : "#38bdf8"; return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { id = x.PublicId, name = x.Name, risk = x.QualityStatus ?? "Normal", riskColor = risk, privacy = x.GeometryPrivacy.ToString() } }); }).ToArray(); await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", "water-risk", new GeoJsonFeatureCollection(features), new LayerStyle("#38bdf8", "#38bdf8", .22, 5, 7, "riskColor")); }
+    private async Task RenderH3LayerAsync() { var features = h3Cells.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => { using var geometry = JsonDocument.Parse(x.GeometryJson!); return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { h3Cell = x.H3Cell, observations = x.ObservationCount, areaHectares = x.WaterbodyAreaHectares, privacy = x.GeometryPrivacy.ToString() } }); }).ToArray(); await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", "water-h3", new GeoJsonFeatureCollection(features), new LayerStyle("#8b5cf6", "#8b5cf6", .16, 2)); }
+    private async Task RenderCatchmentLayerAsync() { var features = catchments.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => { using var geometry = JsonDocument.Parse(x.GeometryJson!); return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { id = x.PublicId, name = x.Name, waterbodies = x.WaterbodyCount, areaHectares = x.TotalAreaHectares, observations = x.ObservationCount, privacy = x.GeometryPrivacy.ToString() } }); }).ToArray(); await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", "water-catchments", new GeoJsonFeatureCollection(features), new LayerStyle("#0ea5e9", "#0ea5e9", .12, 2)); }
+    private async Task RenderFeatureLayerAsync() { var mapFeatures = features.Items.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => { using var geometry = JsonDocument.Parse(x.GeometryJson!); return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { id = x.PublicId, name = x.Name, type = x.FeatureType, catchment = x.Catchment, areaHectares = x.AreaHectares, privacy = x.GeometryPrivacy.ToString() } }); }).ToArray(); await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", "water-features", new GeoJsonFeatureCollection(mapFeatures), new LayerStyle("#14b8a6", "#14b8a6", .45, 3)); }
+    private async Task RenderGeometryLayerAsync() { var mapFeatures = geometries.Items.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => { using var geometry = JsonDocument.Parse(x.GeometryJson!); return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { id = x.PublicId, name = x.Name, type = x.FeatureType, source = x.Source, quality = x.Quality, privacy = x.GeometryPrivacy.ToString() } }); }).ToArray(); await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", "water-authoritative-geometries", new GeoJsonFeatureCollection(mapFeatures), new LayerStyle("#2563eb", "#2563eb", .18, 4)); }
+    public async ValueTask DisposeAsync() { BottomPanel.SetContent(null); if (initialized) { await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "public-waterbodies"); await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-risk"); await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-h3"); await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-catchments"); await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-features"); await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "water-authoritative-geometries"); } }
+}
+

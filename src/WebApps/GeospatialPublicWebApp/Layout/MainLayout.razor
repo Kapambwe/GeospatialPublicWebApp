@@ -1,0 +1,263 @@
+@inherits LayoutComponentBase
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@implements IDisposable
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+@inject DetailDialogState DetailDialog
+@inject NavigationManager Navigation
+
+<div id="geoatlas-bg-map" class="geo-bg-map @(BottomPanel.IsExpanded ? "has-bottom-panel" : "")" role="img" aria-label="Interactive geographic background map"></div>
+@if (_mapInitializationFailed)
+{
+    <div class="geo-map-fallback" role="status">Map tiles could not be loaded. The map view will remain available for retry.</div>
+}
+<div class="app-shell">
+    <header class="topbar">
+        <div class="topbar-left">
+            <button type="button" class="topbar-sidebar-toggle" @onclick="ToggleSidebar" title="@(_sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar")" aria-label="@(_sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar")">☰</button>
+        </div>
+    </header>
+    <div class="map-display-toggles" role="group" aria-label="Map display controls">
+        <label class="map-display-option"><input type="checkbox" checked="@_showMapLabels" @onchange="ToggleMapLabelsAsync" /> <span>Map Labels</span></label>
+        <label class="map-display-option"><input type="checkbox" checked="@_showTerrain" @onchange="ToggleTerrainAsync" /> <span>Terrain</span></label>
+        <button type="button" class="map-display-basemap" @onclick="ToggleBasemapAsync" aria-label="Switch basemap" title="Switch basemap">▧ <span>Basemap</span></button>
+    </div>
+    <div class="workspace">
+        <aside class="sidebar @(_sidebarCollapsed ? "is-collapsed" : "")">
+            <button type="button" class="sidebar-toggle" @onclick="ToggleSidebar" title="@(_sidebarCollapsed ? "Expand menu" : "Collapse menu")" aria-label="@(_sidebarCollapsed ? "Expand menu" : "Collapse menu")">
+                <span>@(_sidebarCollapsed ? "»" : "«")</span>
+                <span class="nav-label">Menu</span>
+            </button>
+            <div class="sidebar-label">Explore</div>
+            <NavLink href="" Match="NavLinkMatch.All" title="Overview"><span>⌂</span><span class="nav-label">Overview</span></NavLink>
+            <NavLink href="map" title="Unified map"><span>⌖</span><span class="nav-label">Unified map</span></NavLink>
+            <NavLink href="satellite-timeline" title="Satellite timeline"><span>◫</span><span class="nav-label">Satellite timeline</span></NavLink>
+            <NavLink href="analysis" title="Analysis"><span>◌</span><span class="nav-label">Analysis</span></NavLink>
+            <NavLink href="landscape-analysis" title="Landscape analysis"><span>▦</span><span class="nav-label">Landscape analysis</span></NavLink>
+            <NavLink href="encroachment" title="Encroachment"><span>!</span><span class="nav-label">Encroachment</span></NavLink>
+            <NavLink href="catalogue" title="Data catalogue"><span>▦</span><span class="nav-label">Data catalogue</span></NavLink>
+            <NavLink href="reports" title="Reports"><span>▤</span><span class="nav-label">Reports</span></NavLink>
+            <div class="sidebar-label">Domains</div>
+            <NavLink href="water" title="Water"><span class="dot water"></span><span class="nav-label">Water</span></NavLink>
+            <NavLink href="forests" title="Forests"><span class="dot forest"></span><span class="nav-label">Forests</span></NavLink>
+            <NavLink href="mining" title="Mining"><span class="dot mining"></span><span class="nav-label">Mining</span></NavLink>
+            <NavLink href="agriculture" title="Agriculture"><span class="dot agriculture"></span><span class="nav-label">Agriculture</span></NavLink>
+            <NavLink href="council-land" title="Council land"><span class="dot council"></span><span class="nav-label">Council land</span></NavLink>
+            <div class="sidebar-footer">Public read-only viewer<br /><span>Published data only</span></div>
+        </aside>
+        <main class="main-content @(IsMapRoute ? "is-map-route" : "is-content-route")">
+            <div class="main-content-canvas">
+                @Body
+            </div>
+        </main>
+    </div>
+
+    <div class="geo-bottom-bar">
+        <button type="button" class="geo-bottom-toggle" @onclick="ToggleBottomPanelAsync" title="@(BottomPanel.IsExpanded ? "Collapse bottom controls" : "Expand bottom controls")" aria-expanded="@BottomPanel.IsExpanded" aria-controls="geo-bottom-panel">
+            @(BottomPanel.IsExpanded ? "▼" : "▲")
+        </button>
+    </div>
+
+    @if (BottomPanel.IsExpanded)
+    {
+        <section id="geo-bottom-panel" class="geo-bottom-panel geo-panel" aria-label="Page controls and map summary">
+            <div id="geo-bottom-resize-handle"
+                 class="geo-bottom-resize-handle"
+                 role="separator"
+                 aria-orientation="horizontal"
+                 aria-label="Resize bottom controls"
+                 aria-valuemin="140"
+                 aria-valuemax="480"
+                 tabindex="0"
+                 title="Drag to resize the bottom controls">
+                <span aria-hidden="true"></span>
+            </div>
+            @if (BottomPanel.HeaderContent is not null)
+            {
+                <div class="geo-bottom-header-content">
+                    @BottomPanel.HeaderContent
+                </div>
+            }
+            @if (BottomPanel.Tabs.Count > 0)
+            {
+                <div class="geo-bottom-tabs-wrap">
+                    <div class="geo-bottom-tabs" role="tablist">
+                        @foreach (var tab in BottomPanel.Tabs)
+                        {
+                            <button type="button"
+                                    role="tab"
+                                    class="geo-bottom-tab @(tab.Id == BottomPanel.ActiveTabId ? "is-active" : "")"
+                                    @onclick="() => BottomPanel.SelectTab(tab.Id)">
+                                @tab.Title
+                            </button>
+                        }
+                    </div>
+                    <div class="geo-bottom-tab-body">
+                        @(BottomPanel.Tabs.FirstOrDefault(t => t.Id == BottomPanel.ActiveTabId)?.Content)
+                    </div>
+                </div>
+            }
+            else if (BottomPanel.Content is not null)
+            {
+                @BottomPanel.Content
+            }
+            else
+            {
+                <div class="geo-bottom-section">
+                    <div class="geo-bottom-kicker">LAND COVER TOTALS 2025</div>
+                    <div class="geo-stats-bars">
+                        <div class="geo-stat-col"><span class="geo-stat-pct">2%</span><div class="geo-stat-bar" style="height:8px;background:#3a86ff;"></div><span class="geo-stat-name">Water</span></div>
+                        <div class="geo-stat-col"><span class="geo-stat-pct">59%</span><div class="geo-stat-bar" style="height:56px;background:#388e3c;"></div><span class="geo-stat-name">Trees</span></div>
+                        <div class="geo-stat-col"><span class="geo-stat-pct">8%</span><div class="geo-stat-bar" style="height:16px;background:#fdd835;"></div><span class="geo-stat-name">Crops</span></div>
+                        <div class="geo-stat-col"><span class="geo-stat-pct">13%</span><div class="geo-stat-bar" style="height:24px;background:#e53935;"></div><span class="geo-stat-name">Built</span></div>
+                        <div class="geo-stat-col"><span class="geo-stat-pct">18%</span><div class="geo-stat-bar" style="height:30px;background:#e3c598;"></div><span class="geo-stat-name">Range</span></div>
+                    </div>
+                </div>
+                <div class="geo-bottom-section">
+                    <div class="geo-bottom-kicker">CLASSES</div>
+                    <div class="geo-class-grid">
+                        <span><i class="geo-dot" style="background:#3a86ff;"></i> Water</span>
+                        <span><i class="geo-dot" style="background:#388e3c;"></i> Trees</span>
+                        <span><i class="geo-dot" style="background:#88d4ab;"></i> Flooded Veg</span>
+                        <span><i class="geo-dot" style="background:#fdd835;"></i> Crops</span>
+                        <span><i class="geo-dot" style="background:#e53935;"></i> Built Area</span>
+                        <span><i class="geo-dot" style="background:#e3c598;"></i> Rangeland</span>
+                    </div>
+                </div>
+            }
+        </section>
+    }
+    @if (DetailDialog.IsOpen)
+    {
+        <div class="geo-dialog-backdrop" @onclick="DetailDialog.Close">
+            <div class="geo-dialog geo-panel" @onclick:stopPropagation="true" role="dialog" aria-modal="true" aria-label="@DetailDialog.Title">
+                <div class="geo-dialog-header">
+                    <span class="geo-dialog-title">@DetailDialog.Title</span>
+                    <button type="button" class="geo-popover-close" @onclick="DetailDialog.Close" aria-label="Close">×</button>
+                </div>
+                <div class="geo-dialog-body">
+                    @DetailDialog.Content
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private bool _bgMapInitialized;
+    private bool _sidebarCollapsed;
+    private bool _mapInitializationFailed;
+    private bool _showMapLabels = true;
+    private bool _showTerrain;
+    private bool _useTopographicBasemap;
+
+    private bool IsMapRoute
+    {
+        get
+        {
+            var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/');
+            return path.Length == 0 || path is "map" or "satellite-timeline" or "analysis" or "water" or "forests" or "mining" or "agriculture" or "council-land" or "encroachment";
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        BottomPanel.OnChange += HandleBottomPanelChanged;
+        DetailDialog.OnChange += HandleBottomPanelChanged;
+    }
+    private void HandleBottomPanelChanged() => InvokeAsync(StateHasChanged);
+    private void ToggleSidebar() => _sidebarCollapsed = !_sidebarCollapsed;
+
+    private async Task ToggleMapLabelsAsync(ChangeEventArgs args)
+    {
+        _showMapLabels = args.Value is bool enabled && enabled;
+        await ApplyMapLabelsAsync();
+    }
+
+    private async Task ApplyMapLabelsAsync()
+    {
+        const string layerId = "layout-map-labels";
+        if (_showMapLabels)
+            await MapInterop.AddRasterLayerAsync("geoatlas-bg-map", layerId,
+                "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+                "Esri World Boundaries and Places");
+        else
+            await MapInterop.RemoveRasterLayerAsync("geoatlas-bg-map", layerId);
+    }
+
+    private async Task ToggleTerrainAsync(ChangeEventArgs args)
+    {
+        _showTerrain = args.Value is bool enabled && enabled;
+        const string layerId = "layout-terrain-relief";
+        if (_showTerrain)
+            await MapInterop.AddRasterLayerAsync("geoatlas-bg-map", layerId,
+                "https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}",
+                "Esri World Hillshade", .55);
+        else
+            await MapInterop.RemoveRasterLayerAsync("geoatlas-bg-map", layerId);
+    }
+
+    private async Task ToggleBasemapAsync()
+    {
+        _useTopographicBasemap = !_useTopographicBasemap;
+        await MapInterop.RemoveRasterLayerAsync("geoatlas-bg-map", "layout-basemap-choice");
+        if (_useTopographicBasemap)
+            await MapInterop.AddRasterLayerAsync("geoatlas-bg-map", "layout-basemap-choice",
+                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+                "Esri, HERE, Garmin, Intermap, GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), (c) OpenStreetMap contributors, and the GIS User Community");
+    }
+
+    private async Task ToggleBottomPanelAsync()
+    {
+        BottomPanel.Toggle();
+        await MapInterop.InvalidateSizeAsync("geoatlas-bg-map");
+    }
+
+    public void Dispose()
+    {
+        BottomPanel.OnChange -= HandleBottomPanelChanged;
+        DetailDialog.OnChange -= HandleBottomPanelChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_bgMapInitialized)
+        {
+            _bgMapInitialized = true;
+            try
+            {
+                await MapInterop.InitializeAsync(
+                    "geoatlas-bg-map",
+                    new MapOptions(
+                        -13.13,
+                        27.85,
+                        6,
+                        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+                        "Esri, Maxar, Earthstar Geographics"));
+            }
+            catch (Exception ex)
+            {
+                _mapInitializationFailed = true;
+                Console.Error.WriteLine($"GeoAtlas background map initialization failed: {ex.Message}");
+                await InvokeAsync(StateHasChanged);
+            }
+
+            if (!_mapInitializationFailed && _showMapLabels)
+            {
+                try
+                {
+                    await ApplyMapLabelsAsync();
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"GeoAtlas map labels could not be enabled: {ex.Message}");
+                }
+            }
+        }
+
+        if (BottomPanel.IsExpanded)
+            await MapInterop.AttachBottomPanelResizerAsync("geo-bottom-resize-handle", "geoatlas-bg-map");
+    }
+}

@@ -1,0 +1,87 @@
+@page "/forests"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@implements IDisposable
+@inject IForestService ForestService
+@inject BottomPanelState BottomPanel
+
+<PageTitle>Forest reserves | GeoAtlas</PageTitle>
+
+<div class="geo-attribution-bar">
+    Forest Transparency · Published managed areas
+</div>
+
+@code {
+    private string search = string.Empty;
+    private PagedResult<ForestManagedArea> areas = new([], 0, 1, 25);
+    private bool loading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        BottomPanel.SetContent(BottomContent);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        error = null;
+        BottomPanel.SetContent(BottomContent);
+        try
+        {
+            areas = await ForestService.SearchManagedAreasAsync(search);
+        }
+        catch (Exception ex)
+        {
+            error = $"Forest data could not be loaded: {ex.Message}";
+        }
+        finally
+        {
+            loading = false;
+            BottomPanel.SetContent(BottomContent);
+        }
+    }
+
+    private RenderFragment BottomContent => __builder =>
+    {
+        <div class="geo-bottom-section" style="min-width:240px;">
+            <div class="geo-bottom-kicker">FOREST RESERVES · SEARCH</div>
+            <div style="display:flex;gap:6px;">
+                <input @bind="search" @bind:event="oninput" placeholder="Search reserve, province, district"
+                       style="flex:1;padding:5px 8px;background:var(--geo-bg-canvas);color:var(--geo-text-primary);border:1px solid var(--geo-border);border-radius:4px;font-size:12px;" />
+                <button type="button" @onclick="LoadAsync"
+                        style="padding:5px 10px;background:var(--geo-accent);color:#04141d;font-weight:600;border:none;border-radius:4px;cursor:pointer;font-size:12px;">Search</button>
+            </div>
+            <div style="font-size:11.5px;color:var(--geo-text-secondary);">
+                Managed Areas: <strong>@areas.Total</strong> · Total Area: <strong>@areas.Items.Sum(x => x.AreaHectares).ToString("N0") ha</strong>
+            </div>
+        </div>
+        <div class="geo-bottom-section" style="flex:1;min-width:0;max-height:130px;overflow-y:auto;">
+            <div class="geo-bottom-kicker">PUBLISHED RESERVES</div>
+            @if (error is not null)
+            {
+                <div style="color:#ff8a80;font-size:12px;">@error</div>
+            }
+            else if (loading)
+            {
+                <div style="color:var(--geo-text-muted);font-size:12px;">Loading published forest reserves…</div>
+            }
+            else
+            {
+                <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                    @foreach (var area in areas.Items.Take(8))
+                    {
+                        <div style="padding:5px 8px;background:rgba(86,194,230,0.08);border:1px solid var(--geo-border);border-radius:4px;font-size:11.5px;">
+                            <strong>@area.Name</strong> · @area.Province · @area.AreaHectares.ToString("N0") ha · <span style="color:var(--geo-accent);">@area.ProtectionStatus</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">FORESTRY TOOLS</div><FluentButton Appearance="Appearance.Outline" Href="map">Forest map layers</FluentButton><FluentButton Appearance="Appearance.Outline" Href="forests/initiatives">Conservation initiatives</FluentButton><FluentButton Appearance="Appearance.Outline" Href="forest/carbon-projects">Carbon projects</FluentButton></div>
+    };
+
+    public void Dispose() => BottomPanel.SetContent(null);
+}

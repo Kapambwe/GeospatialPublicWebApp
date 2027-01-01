@@ -1,0 +1,13 @@
+@page "/reports/{ReportId}"
+@using Microsoft.AspNetCore.Authorization
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@inject IPublicReportService ReportService
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+<PageTitle>Report details | GeoAtlas</PageTitle>
+@if (report is null) { <FluentMessageBar Intent="MessageIntent.Warning">This public report was not found.</FluentMessageBar> } else { <div class="page-heading"><div><div class="eyebrow">@report.Domain</div><h1>@report.Title</h1><p>@report.Description</p></div><FluentButton Appearance="Appearance.Accent" Href="reports">Back to reports</FluentButton></div><div class="analysis-metrics"><FluentCard><div class="card-kicker">REPORTING PERIOD</div><h2>@report.Period</h2><p>Published snapshot</p></FluentCard><FluentCard><div class="card-kicker">STATUS</div><h2>@report.Status</h2><p>Publication review state</p></FluentCard></div><FluentCard><div class="card-kicker">PUBLICATION NOTES</div><p>This report contains approved public information only. Geometry, personal data, evidence, and restricted operational details are generalized or excluded.</p><FluentButton Appearance="Appearance.Outline" @onclick="DownloadAsync">Download approved report metadata</FluentButton></FluentCard>}
+@code { [Parameter] public string ReportId { get; set; } = string.Empty; private PublicReport? report; protected override async Task OnInitializedAsync() { BottomPanel.SetContent(ReportTools); report = await ReportService.GetAsync(ReportId); } private RenderFragment ReportTools => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">REPORT ACTIONS</div><FluentButton Appearance="Appearance.Accent" Href="reports">Back to reports</FluentButton><FluentButton Appearance="Appearance.Outline" Disabled="@(report is null)" @onclick="DownloadAsync">Download approved metadata</FluentButton></div>@if (report is not null) { <div class="geo-bottom-section"><div class="geo-bottom-kicker">REPORT DETAILS</div><span>@report.Domain · @report.Period · @report.Status</span><span>Published @report.PublishedAt.ToString("dd MMM yyyy")</span></div> }</div>; private async Task DownloadAsync() { if (report is null) return; var content = $"Report: {report.Title}\nDomain: {report.Domain}\nPeriod: {report.Period}\nStatus: {report.Status}\nPublished: {report.PublishedAt:O}\n\n{report.Description}\n\nThis is an approved public metadata snapshot. Restricted source data is not included."; await JS.InvokeVoidAsync("downloadText", $"{ReportId}-metadata.txt", content); } public void Dispose() => BottomPanel.SetContent(null); }

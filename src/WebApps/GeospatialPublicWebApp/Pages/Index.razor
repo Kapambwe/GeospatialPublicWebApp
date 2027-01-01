@@ -1,0 +1,587 @@
+@page "/"
+@using System.Text.Json
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@using GeospatialPublicWebApp.Models
+@inject IMapInteropService MapInterop
+@inject IGeospatialLayerService LayerService
+@inject BottomPanelState BottomPanel
+@implements IAsyncDisposable
+
+<PageTitle>GeoAtlas | Public geospatial intelligence</PageTitle>
+
+<MapPopover Visible="@popoverVisible"
+            Title="@MapPopoverTitle"
+            Rows="@null"
+            OnClose="@(() => popoverVisible = false)">
+    <ChildContent>
+        <div class="geo-popover-context"><strong>@(activeLayer?.Name ?? "Overview")</strong><span>@MapPopoverContext</span></div>
+    </ChildContent>
+</MapPopover>
+
+<div class="geo-attribution-bar">
+    @if (loading) { <span role="status">Loading @activeLayer?.Name…</span> }
+    else if (!string.IsNullOrWhiteSpace(loadError)) { <span role="alert">@loadError</span> }
+    else if (activeLayerId == "water") { <span>Showing @dataLayer?.Name · @visibleFeatureCount source records · snapshot @SourceSnapshotDate</span> }
+    else { <span>Showing @dataLayer?.Name · @visibleFeatureCount features · @ActivePeriodLabel</span> }
+</div>
+<div class="geo-scale-bar"><span>Overview region · Zambia</span></div>
+
+@code {
+    private bool popoverVisible = true;
+    private int selectedYear = 2025;
+    private IReadOnlyList<PublicMapLayer> layers = [];
+    private readonly Dictionary<string, GeoJsonFeatureCollection> featureCache = new(StringComparer.OrdinalIgnoreCase);
+    private string? activeLayerId;
+    private string? displayedLayerId;
+    private string? selectedWaterBodyLayerId = "wetlands";
+    private string selectedWaterProvince = "";
+    private string selectedWaterDistrict = "";
+    private string selectedLandCoverDistrictId = "";
+    private JsonElement? selectedFeature;
+    private bool loading = true;
+    private bool initialLayerLoadStarted;
+    private string? loadError;
+    private int visibleFeatureCount;
+    private int requestVersion;
+    private static readonly (string Label, string Color)[] LandCoverThemes =
+    [
+        ("Water candidate", "#2878B5"),
+        ("Built-up candidate", "#E76F51"),
+        ("Dense vegetation", "#217A4B"),
+        ("Sparse or bare land", "#B99B71"),
+        ("Mixed vegetation and land cover", "#72A87A"),
+        ("Candidate cultivated area", "#E7C547")
+    ];
+
+    private PublicMapLayer? activeLayer => layers.FirstOrDefault(layer => layer.Id == activeLayerId);
+    private PublicMapLayer? selectedWaterBodyLayer => layers.FirstOrDefault(layer => layer.Id == selectedWaterBodyLayerId);
+    private PublicMapLayer? displayedLayer => layers.FirstOrDefault(layer => layer.Id == displayedLayerId);
+    private PublicMapLayer? dataLayer => activeLayerId == "water" && selectedWaterBodyLayer is not null ? selectedWaterBodyLayer : activeLayer;
+    private IEnumerable<PublicMapLayer> waterBodyLayers => layers.Where(layer => IsWaterBodyLayer(layer.Id));
+    private bool IsLandCoverLayer => activeLayerId == "land-cover";
+    private int[] years => [2025, 2024, 2023, 2022, 2021, 2020, 2019];
+    private string ActivePeriodLabel => IsLandCoverLayer ? LandCoverObservationWindow : selectedYear.ToString();
+    private string MapPopoverTitle => IsLandCoverLayer
+        ? $"{LandCoverDistrictLabel} · Sentinel-2 land-cover screening"
+        : "Zambia · Lat -13.130 Lon 27.850";
+    private string MapPopoverContext => IsLandCoverLayer ? LandCoverMapContext : "Zambia · Published data";
+    private string LandCoverDistrictLabel
+    {
+        get
+        {
+            var options = LandCoverDistrictOptions;
+            if (string.IsNullOrWhiteSpace(selectedLandCoverDistrictId))
+                return options.Count > 1 ? "All districts" : options.FirstOrDefault().Name ?? "District unavailable";
+            return options.FirstOrDefault(option => option.Id == selectedLandCoverDistrictId).Name ?? selectedLandCoverDistrictId;
+        }
+    }
+    private string LandCoverObservationWindow
+    {
+        get
+        {
+            var windows = activeFeatures.Select(feature => GetPropertyText(feature, "observationWindow", ""))
+                .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
+            return windows.Length switch
+            {
+                0 => "observation dates unavailable",
+                1 => windows[0].Replace('/', '–'),
+                _ => "multiple observation windows"
+            };
+        }
+    }
+    private string LandCoverMapContext
+    {
+        get
+        {
+            var provinces = activeFeatures.Select(feature => GetPropertyText(feature, "province", ""))
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(2)
+                .ToArray();
+            var area = LandCoverDistrictLabel;
+            if (LandCoverDistrictOptions.Count > 1 && string.IsNullOrWhiteSpace(selectedLandCoverDistrictId)) area = "Multiple districts";
+            var provinceLabel = provinces.Length switch
+            {
+                0 => "",
+                1 => provinces[0],
+                _ => "multiple provinces"
+            };
+            return string.IsNullOrWhiteSpace(provinceLabel) ? $"{area} · {ActivePeriodLabel}" : $"{area}, {provinceLabel} · {ActivePeriodLabel}";
+        }
+    }
+    private IReadOnlyList<(string Id, string Name)> LandCoverDistrictOptions
+    {
+        get
+        {
+            var key = CacheKey("land-cover", selectedYear);
+            if (key is null || !featureCache.TryGetValue(key, out var data)) return [];
+            return data.Features
+                .Select(feature => (Id: GetPropertyText(feature, "districtId", ""), Name: GetPropertyText(feature, "districtName", "")))
+                .Where(option => !string.IsNullOrWhiteSpace(option.Id) && !string.IsNullOrWhiteSpace(option.Name))
+                .DistinctBy(option => option.Id, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+    }
+    private string SourceSnapshotDate => activeFeatures
+        .Select(feature => GetPropertyText(feature, "sourceSnapshotDate", ""))
+        .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "date unavailable";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            layers = await LayerService.GetLayersAsync();
+            activeLayerId = layers.FirstOrDefault(layer => layer.DefaultVisible)?.Id ?? layers.FirstOrDefault()?.Id;
+            BottomPanel.SetTabs(BuildFlyoutTabs(), "overview-explore", LayerPickerContent);
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Could not load the Overview layers. {ex.Message}";
+            loading = false;
+            BottomPanel.SetTabs(BuildFlyoutTabs(), "overview-explore", LayerPickerContent);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Layer catalogue loading is asynchronous. It can finish after the first
+        // render, so gate on the selected layer rather than firstRender or the
+        // initial feature request never starts.
+        if (initialLayerLoadStarted || string.IsNullOrWhiteSpace(activeLayerId) || !loading) return;
+        initialLayerLoadStarted = true;
+        await LoadActiveLayerAsync();
+    }
+
+    private IReadOnlyList<BottomPanelTab> BuildFlyoutTabs() =>
+    [
+        new("overview-explore", "Explore", ExplorePanel),
+        new("overview-time", "Time", TimePanel),
+        new("overview-results", "Results", ResultsPanel)
+    ];
+
+    private RenderFragment LayerPickerContent => @<div class="overview-layer-picker" role="group" aria-label="Choose a map layer">
+        <div class="overview-layer-picker-heading">
+            <span class="geo-bottom-kicker">MAP LAYERS</span>
+            <span class="overview-active-summary">@(activeLayer?.Name ?? "No layer selected")</span>
+        </div>
+        <div class="overview-layer-cards">
+            @foreach (var layer in layers.Where(layer => !IsWaterBodyLayer(layer.Id)))
+            {
+                <button type="button"
+                        class="overview-layer-card @(layer.Id == activeLayerId ? "is-active" : "")"
+                        aria-pressed="@(layer.Id == activeLayerId)"
+                        title="Show @layer.Name on the map"
+                        @onclick="() => SelectLayerAsync(layer)">
+                    <span class="overview-layer-card-mark" style="--layer-color:@layer.Color" aria-hidden="true"></span>
+                    <span class="overview-layer-card-copy"><strong>@layer.Name</strong><small>@layer.Description</small></span>
+                    @if (layer.Id == activeLayerId)
+                    {
+                        <span class="overview-layer-card-count">@visibleFeatureCount</span>
+                    }
+                </button>
+            }
+        </div>
+    </div>;
+
+    private RenderFragment ExplorePanel => @<div class="overview-flyout-content overview-explore-panel">
+        @if (activeLayerId == "water")
+        {
+            <div class="overview-waterbody-browser">
+                <div class="overview-waterbody-heading"><span class="geo-bottom-kicker">WATER RESOURCES</span><strong>Explore by waterbody type</strong></div>
+                <div class="overview-waterbody-options" role="group" aria-label="Waterbody types">
+                    @foreach (var bodyLayer in waterBodyLayers)
+                    {
+                        <button type="button" class="overview-waterbody-option @(bodyLayer.Id == selectedWaterBodyLayerId ? "is-active" : "")" aria-pressed="@(bodyLayer.Id == selectedWaterBodyLayerId)" @onclick="() => SelectWaterBodyLayerAsync(bodyLayer)">
+                            <span class="overview-waterbody-mark" style="--layer-color:@bodyLayer.Color" aria-hidden="true"></span>
+                            <span>@bodyLayer.Name</span>
+                        </button>
+                    }
+                </div>
+                <div class="overview-waterbody-filters" aria-label="Filter water resources">
+                    <label class="overview-waterbody-filter">
+                        <span>Province</span>
+                        <select aria-label="Filter by province" value="@selectedWaterProvince" @onchange="OnWaterProvinceChangedAsync">
+                            <option value="">All provinces</option>
+                            @foreach (var province in WaterFilterOptions("province"))
+                            {
+                                <option value="@province">@province</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="overview-waterbody-filter">
+                        <span>District</span>
+                        <select aria-label="Filter by district" value="@selectedWaterDistrict" @onchange="OnWaterDistrictChangedAsync">
+                            <option value="">All districts</option>
+                            @foreach (var district in WaterFilterOptions("district", applyProvinceFilter: true))
+                            {
+                                <option value="@district">@district</option>
+                            }
+                        </select>
+                    </label>
+                    @if (!string.IsNullOrEmpty(selectedWaterProvince) || !string.IsNullOrEmpty(selectedWaterDistrict))
+                    {
+                        <button type="button" class="overview-waterbody-clear" @onclick="ClearWaterFiltersAsync">Clear filters</button>
+                    }
+                </div>
+            </div>
+        }
+        @if (IsLandCoverLayer && LandCoverDistrictOptions.Count > 0)
+        {
+            <label class="overview-waterbody-filter" aria-label="Filter land cover by district">
+                <span>District</span>
+                <select aria-label="Filter land cover by district" value="@selectedLandCoverDistrictId" @onchange="OnLandCoverDistrictChangedAsync">
+                    <option value="">All districts</option>
+                    @foreach (var district in LandCoverDistrictOptions)
+                    {
+                        <option value="@district.Id">@district.Name</option>
+                    }
+                </select>
+            </label>
+        }
+        @if (loading) { <p class="overview-state" role="status">Loading @dataLayer?.Name for @ActivePeriodLabel…</p> }
+        else if (!string.IsNullOrWhiteSpace(loadError)) { <div class="overview-state is-error" role="alert"><span>@loadError</span><button type="button" @onclick="LoadActiveLayerAsync">Retry</button></div> }
+        else if (dataLayer is null) { <p class="overview-state">Choose a map layer above to explore its data.</p> }
+        else if (visibleFeatureCount == 0) { <p class="overview-state">No published @dataLayer.Name data are available for @ActivePeriodLabel. Choose another year or type.</p> }
+        else
+        {
+            @if (IsLandCoverLayer)
+            {
+                <section class="overview-land-cover-legend" aria-label="Land-cover legend">
+                    <div class="overview-land-cover-heading">
+                        <span class="geo-bottom-kicker">LAND-COVER THEMES</span>
+                        <strong>@LandCoverDistrictLabel · Sentinel-2 L2A · @ActivePeriodLabel</strong>
+                    </div>
+                    <div class="overview-land-cover-classes">
+                        @foreach (var theme in LandCoverThemes)
+                        {
+                            <span class="overview-land-cover-class"><i style="--land-cover-color:@theme.Color" aria-hidden="true"></i>@theme.Label</span>
+                        }
+                    </div>
+                    <p>Generalized 100 m screening classes derived from 20 m imagery. Candidate cultivated areas are not verified farms or cadastral parcels.</p>
+                </section>
+            }
+            @if (dataLayer.Id is "wetlands" or "lakes" or "rivers" or "streams" or "dams")
+            {
+                <div class="overview-waterbody-table-wrap">
+                    <table class="overview-waterbody-table">
+                        <caption>@dataLayer.Name in Zambia · source-mapped records from HOTOSM/OpenStreetMap. The source does not provide a measured size for every feature.</caption>
+                        <thead><tr><th scope="col">Name</th><th scope="col">Province</th><th scope="col">District</th><th scope="col">Size</th>@if (dataLayer.Id == "streams") { <th scope="col">Main river joined</th> }</tr></thead>
+                        <tbody>
+                            @foreach (var feature in activeFeatures)
+                            {
+                                <tr>
+                                    <th scope="row">@GetWaterBodyName(feature)</th>
+                                    <td>@GetPropertyText(feature, "province", "Not specified")</td>
+                                    <td>@GetPropertyText(feature, "district", "Not specified")</td>
+                                    <td>@GetPropertyText(feature, "size", "Not available")</td>
+                                    @if (dataLayer.Id == "streams")
+                                    {
+                                        <td>@GetPropertyText(feature, "joinsRiver", "Not recorded in source")</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <p class="overview-waterbody-table-note">Source: HOTOSM/OpenStreetMap · ODbL-1.0 · snapshot 2026-12-01 · incomplete local preview sample. This data has not been approved for production publication.</p>
+                </div>
+            }
+            else
+            {
+                <div class="overview-layer-summary">
+                    <span class="overview-summary-swatch" style="background:@dataLayer.Color"></span>
+                    <div><strong>@dataLayer.Name</strong><p>@dataLayer.Description</p></div>
+                    <span class="overview-summary-count">@visibleFeatureCount <small>features</small></span>
+                </div>
+                <p class="overview-map-hint">The map shows published @dataLayer.Name features. Select a type above to change the water layer.</p>
+            }
+        }
+    </div>;
+
+    private RenderFragment TimePanel => @<div class="overview-flyout-content overview-time-panel">
+        @if (activeLayerId == "water")
+        {
+            <div><span class="geo-bottom-kicker">SOURCE SNAPSHOT</span><strong class="overview-time-selected">@SourceSnapshotDate</strong><p>The source records do not contain observation dates, so the observation-year filter cannot be applied to this layer.</p></div>
+            <span class="overview-mock-note">Source-derived local preview · incomplete coverage</span>
+        }
+        else if (IsLandCoverLayer)
+        {
+            <div><span class="geo-bottom-kicker">SATELLITE OBSERVATION WINDOW</span><strong class="overview-time-selected">@ActivePeriodLabel</strong><p>Sentinel-2 L2A screening · 20 m analysis grid · generalized map display. Available dates depend on the selected district product.</p></div>
+            <span class="overview-mock-note">Exploratory screening · not an authoritative land or crop record.</span>
+        }
+        else
+        {
+        <div><span class="geo-bottom-kicker">OBSERVATION YEAR</span><strong class="overview-time-selected">@selectedYear</strong><p>Choose a year to update the selected map layer.</p></div>
+        <div class="overview-year-options" role="group" aria-label="Observation year">
+            @foreach (var year in years)
+            {
+                <button type="button" class="overview-year-option @(selectedYear == year ? "is-active" : "")" aria-pressed="@(selectedYear == year)" @onclick="() => SelectYearAsync(year)">@year</button>
+            }
+        </div>
+        <span class="overview-mock-note">Available years depend on published observations.</span>
+        }
+    </div>;
+
+    private RenderFragment ResultsPanel => @<div class="overview-flyout-content overview-results-panel">
+                <div class="overview-results-heading"><div><span class="geo-bottom-kicker">@dataLayer?.Name · @LandCoverDistrictLabel · @ActivePeriodLabel</span><strong>@visibleFeatureCount results</strong>@if (IsLandCoverLayer && visibleFeatureCount > 100) { <small>Showing first 100 features. Use the map to inspect all mapped areas.</small> }</div></div>
+        @if (loading) { <p role="status">Loading results…</p> }
+        else if (!string.IsNullOrWhiteSpace(loadError)) { <p role="alert">@loadError</p> }
+        else if (activeFeatures.Count == 0) { <p>No results for the selected layer and year.</p> }
+        else
+        {
+            <div class="overview-results-list" role="listbox" aria-label="Map features">
+                @foreach (var feature in IsLandCoverLayer ? activeFeatures.Take(100) : activeFeatures)
+                {
+                    var featureId = GetFeatureId(feature);
+                    <button type="button" role="option" aria-selected="@(featureId == selectedFeatureId)" class="overview-result-row @(featureId == selectedFeatureId ? "is-selected" : "")" @onclick="() => SelectFeature(feature)">
+                        <span class="overview-result-dot" style="background:@(IsLandCoverLayer ? GetPropertyText(feature, "mapColor", "#38bdf8") : dataLayer?.Color ?? "#38bdf8")"></span>
+                        <span><strong>@(activeLayerId == "water" ? GetWaterBodyName(feature) : GetPropertyText(feature, "name", "Published feature"))</strong><small>@GetPropertyText(feature, "category", "Source-mapped feature") · @GetPropertyText(feature, "observedAt", "Date unavailable")</small></span>
+                        <span class="overview-quality">@GetPropertyText(feature, "quality", "Quality unavailable")</span>
+                    </button>
+                }
+            </div>
+            @if (selectedFeature is { } chosen)
+            {
+                <div class="overview-feature-detail"><strong>@GetPropertyText(chosen, "name", "Selected feature")</strong><span>ID · @selectedFeatureId</span><span>Source · @GetPropertyText(chosen, "source", "Unavailable")</span><span>Confidence · @GetPropertyText(chosen, "confidence", "Unavailable")</span><small>@GetPropertyText(chosen, "caveat", "Source and caveats are provided by the published data service.")</small></div>
+            }
+        }
+    </div>;
+
+    private IReadOnlyList<JsonElement> activeFeatures
+    {
+        get
+        {
+            var key = CacheKey(dataLayer?.Id, selectedYear);
+            if (key is null || !featureCache.TryGetValue(key, out var data)) return [];
+            if (activeLayerId == "water")
+                return data.Features.Where(feature =>
+                    HasDelimitedPropertyValue(feature, "province", selectedWaterProvince) &&
+                    HasDelimitedPropertyValue(feature, "district", selectedWaterDistrict)).ToArray();
+            if (IsLandCoverLayer && !string.IsNullOrWhiteSpace(selectedLandCoverDistrictId))
+                return data.Features.Where(feature => string.Equals(
+                    GetPropertyText(feature, "districtId", ""), selectedLandCoverDistrictId, StringComparison.OrdinalIgnoreCase)).ToArray();
+            return data.Features;
+        }
+    }
+
+    private IReadOnlyList<string> WaterFilterOptions(string property, bool applyProvinceFilter = false)
+    {
+        var key = CacheKey(dataLayer?.Id, selectedYear);
+        if (key is null || !featureCache.TryGetValue(key, out var data)) return [];
+        return data.Features
+            .Where(feature => !applyProvinceFilter || HasDelimitedPropertyValue(feature, "province", selectedWaterProvince))
+            .SelectMany(feature => GetDelimitedPropertyValues(feature, property))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static IEnumerable<string> GetDelimitedPropertyValues(JsonElement feature, string property)
+        => GetPropertyText(feature, property, "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    private static bool HasDelimitedPropertyValue(JsonElement feature, string property, string selectedValue)
+        => string.IsNullOrWhiteSpace(selectedValue) || GetDelimitedPropertyValues(feature, property)
+            .Contains(selectedValue, StringComparer.OrdinalIgnoreCase);
+
+    private string? selectedFeatureId => selectedFeature is { } feature ? GetFeatureId(feature) : null;
+
+    private async Task SelectWaterBodyLayerAsync(PublicMapLayer layer)
+    {
+        if (selectedWaterBodyLayerId == layer.Id && !loading) return;
+        selectedWaterBodyLayerId = layer.Id;
+        selectedWaterProvince = "";
+        selectedWaterDistrict = "";
+        selectedFeature = null;
+        loadError = null;
+        await LoadActiveLayerAsync();
+    }
+
+    private async Task OnWaterProvinceChangedAsync(ChangeEventArgs args)
+    {
+        selectedWaterProvince = args.Value?.ToString() ?? "";
+        selectedWaterDistrict = "";
+        selectedFeature = null;
+        await LoadActiveLayerAsync();
+    }
+
+    private async Task OnWaterDistrictChangedAsync(ChangeEventArgs args)
+    {
+        selectedWaterDistrict = args.Value?.ToString() ?? "";
+        selectedFeature = null;
+        await LoadActiveLayerAsync();
+    }
+
+    private async Task OnLandCoverDistrictChangedAsync(ChangeEventArgs args)
+    {
+        selectedLandCoverDistrictId = args.Value?.ToString() ?? "";
+        selectedFeature = null;
+        await LoadActiveLayerAsync();
+    }
+
+    private async Task ClearWaterFiltersAsync()
+    {
+        selectedWaterProvince = "";
+        selectedWaterDistrict = "";
+        selectedFeature = null;
+        await LoadActiveLayerAsync();
+    }
+
+    private async Task SelectLayerAsync(PublicMapLayer layer)
+    {
+        if (activeLayerId == layer.Id && !loading) return;
+        activeLayerId = layer.Id;
+        selectedFeature = null;
+        loadError = null;
+        BottomPanel.SelectTab("overview-explore");
+        await LoadActiveLayerAsync();
+    }
+
+    private async Task SelectYearAsync(int year)
+    {
+        if (selectedYear == year && !loading) return;
+        selectedYear = year;
+        selectedFeature = null;
+        loadError = null;
+        await LoadActiveLayerAsync();
+    }
+
+    private async Task LoadActiveLayerAsync()
+    {
+        var layer = dataLayer;
+        if (layer is null) { loading = false; return; }
+        var version = ++requestVersion;
+        loading = true;
+        loadError = null;
+        BottomPanel.NotifyChanged();
+        try
+        {
+            var key = CacheKey(layer.Id, selectedYear)!;
+            if (!featureCache.TryGetValue(key, out var data))
+            {
+                if (layer.Id == "land-cover")
+                    data = await LayerService.QueryLayerAsync(layer.Id, new SpatialQuery(PageSize: 5000));
+                else
+                {
+                    var start = new DateTimeOffset(selectedYear, 1, 1, 0, 0, 0, TimeSpan.Zero);
+                    data = await LayerService.QueryLayerAsync(layer.Id, new SpatialQuery(From: start, To: start.AddYears(1).AddTicks(-1), PageSize: 100));
+                }
+                featureCache[key] = data;
+            }
+            if (version != requestVersion) return;
+
+            var previousLayerId = displayedLayerId;
+            IReadOnlyList<JsonElement> featuresToDisplay = activeLayerId == "water"
+                ? data.Features.Where(feature =>
+                    HasDelimitedPropertyValue(feature, "province", selectedWaterProvince) &&
+                    HasDelimitedPropertyValue(feature, "district", selectedWaterDistrict)).ToArray()
+                : IsLandCoverLayer && !string.IsNullOrWhiteSpace(selectedLandCoverDistrictId)
+                    ? data.Features.Where(feature => string.Equals(GetPropertyText(feature, "districtId", ""), selectedLandCoverDistrictId, StringComparison.OrdinalIgnoreCase)).ToArray()
+                    : data.Features;
+            var displayData = new GeoJsonFeatureCollection(featuresToDisplay);
+            if (featuresToDisplay.Count > 0)
+            {
+                var style = layer.Id == "land-cover"
+                    ? new LayerStyle("#18352c", layer.Color, .74, .55, FeatureColorProperty: "mapColor")
+                    : new LayerStyle(layer.Color, layer.Color, .48, 2);
+                await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", layer.Id, displayData, style);
+                if (layer.Id == "land-cover" && TryGetFeatureBounds(featuresToDisplay) is { } bounds)
+                    await MapInterop.FitBoundsAsync("geoatlas-bg-map", bounds);
+            }
+            else if (displayedLayerId == layer.Id)
+                await MapInterop.RemoveLayerAsync("geoatlas-bg-map", layer.Id);
+            if (!string.IsNullOrWhiteSpace(previousLayerId) && previousLayerId != layer.Id)
+                await MapInterop.RemoveLayerAsync("geoatlas-bg-map", previousLayerId);
+            if (featuresToDisplay.Count == 0 && !string.IsNullOrWhiteSpace(previousLayerId))
+            {
+                await MapInterop.RemoveLayerAsync("geoatlas-bg-map", previousLayerId);
+                displayedLayerId = null;
+            }
+            else if (featuresToDisplay.Count > 0) displayedLayerId = layer.Id;
+            visibleFeatureCount = featuresToDisplay.Count;
+        }
+        catch (Exception ex)
+        {
+            if (version == requestVersion)
+            {
+                var fallback = displayedLayer is null ? string.Empty : $" The map still shows {displayedLayer.Name}.";
+                loadError = $"Could not load {layer.Name}.{fallback} {ex.Message}";
+            }
+        }
+        finally
+        {
+            if (version == requestVersion)
+            {
+                loading = false;
+                BottomPanel.NotifyChanged();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private void SelectFeature(JsonElement feature)
+    {
+        selectedFeature = feature;
+        BottomPanel.SelectTab("overview-results");
+    }
+
+    private static string? CacheKey(string? layerId, int year) => string.IsNullOrWhiteSpace(layerId) ? null : $"{layerId}:{year}";
+    private static bool IsWaterBodyLayer(string layerId) => layerId is "wetlands" or "lakes" or "rivers" or "streams" or "dams";
+    private string GetWaterBodyName(JsonElement feature)
+    {
+        var name = GetPropertyText(feature, "name", "");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            var kind = GetPropertyText(feature, "natural_class", "");
+            if (string.IsNullOrWhiteSpace(kind)) kind = GetPropertyText(feature, "waterway", "water feature");
+            if (string.IsNullOrWhiteSpace(kind)) kind = "water feature";
+            return $"Unnamed {kind} ({GetFeatureId(feature)})";
+        }
+        var yearSuffix = $" · {selectedYear}";
+        return name.EndsWith(yearSuffix, StringComparison.Ordinal) ? name[..^yearSuffix.Length] : name;
+    }
+    private static string GetFeatureId(JsonElement feature) => feature.TryGetProperty("id", out var id) ? id.ToString() : GetPropertyText(feature, "id", "feature");
+    private static string GetPropertyText(JsonElement feature, string name, string fallback)
+        => feature.TryGetProperty("properties", out var properties) && properties.TryGetProperty(name, out var value) ? value.ToString() : fallback;
+
+    private static GeoBoundingBox? TryGetFeatureBounds(IEnumerable<JsonElement> features)
+    {
+        var west = double.PositiveInfinity;
+        var south = double.PositiveInfinity;
+        var east = double.NegativeInfinity;
+        var north = double.NegativeInfinity;
+        foreach (var feature in features)
+        {
+            if (!feature.TryGetProperty("geometry", out var geometry) || !geometry.TryGetProperty("coordinates", out var coordinates)) continue;
+            AccumulateCoordinates(coordinates, ref west, ref south, ref east, ref north);
+        }
+        return double.IsFinite(west) && double.IsFinite(south) && double.IsFinite(east) && double.IsFinite(north)
+            ? new GeoBoundingBox(west, south, east, north)
+            : null;
+    }
+
+    private static void AccumulateCoordinates(JsonElement value, ref double west, ref double south, ref double east, ref double north)
+    {
+        if (value.ValueKind != JsonValueKind.Array) return;
+        if (value.GetArrayLength() >= 2 && value[0].ValueKind == JsonValueKind.Number && value[1].ValueKind == JsonValueKind.Number)
+        {
+            var longitude = value[0].GetDouble();
+            var latitude = value[1].GetDouble();
+            west = Math.Min(west, longitude);
+            south = Math.Min(south, latitude);
+            east = Math.Max(east, longitude);
+            north = Math.Max(north, latitude);
+            return;
+        }
+        foreach (var child in value.EnumerateArray())
+            AccumulateCoordinates(child, ref west, ref south, ref east, ref north);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        requestVersion++;
+        BottomPanel.SetTabs([]);
+        if (!string.IsNullOrWhiteSpace(displayedLayerId))
+            await MapInterop.RemoveLayerAsync("geoatlas-bg-map", displayedLayerId);
+    }
+}

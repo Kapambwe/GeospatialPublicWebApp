@@ -1,0 +1,24 @@
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services.Interfaces
+@inject NavigationManager Navigation
+@inject IGeospatialLayerService LayerService
+@inject IGeospatialCatalogueService CatalogueService
+<PageTitle>@DomainTitle | GeoAtlas</PageTitle>
+<div class="page-heading"><div><div class="eyebrow">PUBLISHED DOMAIN VIEW</div><h1>@DomainTitle</h1><p>@DomainDescription</p></div><FluentButton Appearance="Appearance.Accent" Href="map">Open on map</FluentButton></div>
+@if (isLoading) { <FluentCard><p>Loading published @DomainTitle.ToLowerInvariant() data…</p></FluentCard> } else if (error is not null) { <FluentMessageBar Intent="MessageIntent.Error">@error</FluentMessageBar> } else { <div class="analysis-metrics"><FluentCard><div class="card-kicker">PUBLISHED LAYERS</div><h2>@layers.Count</h2><p>Available to this viewer</p></FluentCard><FluentCard><div class="card-kicker">CATALOGUE DATASETS</div><h2>@datasets.Count</h2><p>With metadata and provenance</p></FluentCard><FluentCard><div class="card-kicker">LAST REFRESH</div><h2>@DateTimeOffset.UtcNow.ToString("HH:mm")</h2><p>UTC snapshot</p></FluentCard></div><div class="domain-grid">@foreach (var layer in layers) { <FluentCard Class="domain-card"><div class="domain-icon" style="color:@layer.Color">◈</div><div class="card-kicker">@layer.Domain.ToString().ToUpperInvariant()</div><h3>@layer.Name</h3><p>@layer.Description</p><FluentButton Appearance="Appearance.Stealth" Href="map">View layer →</FluentButton></FluentCard> }</div><FluentCard Class="catalogue-table"><div class="card-kicker">PUBLIC DATASETS</div>@foreach (var item in datasets) { <div class="catalogue-row"><span><strong>@item.Name</strong><small>@item.Description</small></span><span>@item.Cadence</span><span class="quality">● @item.Quality</span></div> }</FluentCard> }
+@code {
+    private GeoDomain domain;
+    private string DomainTitle => domain switch { GeoDomain.Water => "Water systems", GeoDomain.Forest => "Forest systems", GeoDomain.Mining => "Mining systems", GeoDomain.Agriculture => "Agriculture systems", _ => "Council land" };
+    private string DomainDescription => domain switch { GeoDomain.Water => "Resources, quality, levels, groundwater, climate, wetlands, and irrigation.", GeoDomain.Forest => "Reserves, biodiversity, vegetation change, carbon, timber, and alerts.", GeoDomain.Mining => "Cadastre, licences, geology, environmental status, and production summaries.", GeoDomain.Agriculture => "Crops, cultivated area, irrigation, soil context, seasonal conditions, and drought indicators.", _ => "Land use, zoning, registry publication, disputes, and encroachment." };
+    private IReadOnlyList<PublicMapLayer> layers = [];
+    private IReadOnlyList<PublicCatalogueItem> datasets = [];
+    private bool isLoading = true;
+    private string? error;
+    protected override async Task OnInitializedAsync()
+    {
+        domain = Navigation.ToBaseRelativePath(Navigation.Uri).Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() switch { "water" => GeoDomain.Water, "forests" => GeoDomain.Forest, "mining" => GeoDomain.Mining, "agriculture" => GeoDomain.Agriculture, _ => GeoDomain.Council };
+        try { layers = (await LayerService.GetLayersAsync()).Where(x => x.Domain == domain).ToArray(); datasets = (await CatalogueService.SearchAsync(new CatalogueQuery(Domain: domain))).Items; }
+        catch (Exception ex) { error = $"The published domain data could not be loaded: {ex.Message}"; }
+        finally { isLoading = false; }
+    }
+}

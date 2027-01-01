@@ -1,0 +1,56 @@
+@page "/forests/initiatives"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@using System.Text.Json
+@inject IForestInitiativeService InitiativeService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+@implements IAsyncDisposable
+@implements IDisposable
+
+<PageTitle>Forest initiatives</PageTitle>
+
+<FluentStack Orientation="Orientation.Vertical" Style="padding:24px; max-width:1200px; margin:auto;">
+    <h1>Conservation and forestry initiatives</h1>
+    <p>Sourced, publication-safe programmes and climate initiatives.</p>
+    <div class="map-surface" id="forest-initiatives-map" style="height:420px; margin:16px 0;"><div class="map-caption">Initiative footprints · generalized publication geometry</div></div>
+    @if (loading) { <FluentProgressRing /> }
+    else if (!string.IsNullOrWhiteSpace(error)) { <FluentMessageBar Intent="MessageIntent.Error">@error</FluentMessageBar> }
+    else {
+        <FluentDataGrid Items="initiatives.Items.AsQueryable()" TGridItem="PublicForestInitiative">
+            <PropertyColumn Property="@(x => x.Name)" Title="Initiative" />
+            <PropertyColumn Property="@(x => x.InitiativeType)" Title="Type" />
+            <PropertyColumn Property="@(x => x.Status)" Title="Status" />
+            <PropertyColumn Property="@(x => x.Geography)" Title="Geography" />
+            <PropertyColumn Property="@(x => x.Quality)" Title="Evidence" />
+            <TemplateColumn Title="Themes">@string.Join(", ", context.Themes)</TemplateColumn>
+        </FluentDataGrid>
+    }
+</FluentStack>
+
+@code {
+    private string search = string.Empty;
+    private PagedResult<PublicForestInitiative> initiatives = new([], 0, 1, 25);
+    private bool loading = true;
+    private string? error;
+    private bool mapInitialized;
+    private bool panelRegistered;
+    protected override async Task OnInitializedAsync() { BottomPanel.SetContent(SearchControls); panelRegistered = true; await LoadAsync(); }
+    private RenderFragment SearchControls => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">FOREST INITIATIVES · SEARCH</div><FluentTextField @bind-Value="search" Placeholder="Search name, programme, geography" /><FluentButton Appearance="Appearance.Accent" Disabled="@loading" @onclick="LoadAsync">@(loading ? "Searching…" : "Search initiatives")</FluentButton></div><div class="geo-bottom-section"><div class="geo-bottom-kicker">RESULTS</div><span>@initiatives.Total published initiatives</span></div></div>;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || mapInitialized) return;
+        mapInitialized = true;
+        await MapInterop.InitializeAsync("forest-initiatives-map", new MapOptions(-13.13, 27.85, 6, "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap contributors"));
+        await RenderInitiativeLayerAsync();
+    }
+    private async Task LoadAsync() { loading = true; error = null; try { initiatives = await InitiativeService.SearchAsync(search); if (mapInitialized) await RenderInitiativeLayerAsync(); } catch (Exception ex) { error = $"Initiatives could not be loaded: {ex.Message}"; } finally { loading = false; } }
+    private async Task RenderInitiativeLayerAsync()
+    {
+        var features = initiatives.Items.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => { using var geometry = JsonDocument.Parse(x.GeometryJson!); return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { id = x.PublicId, name = x.Name, status = x.Status, themes = x.Themes, quality = x.Quality.ToString(), privacy = x.GeometryPrivacy.ToString() } }); }).ToArray();
+        await MapInterop.AddGeoJsonAsync("forest-initiatives-map", "forest-initiatives", new GeoJsonFeatureCollection(features), new LayerStyle("#41c77d", "#41c77d", .18, 2));
+    }
+    public void Dispose() { if (panelRegistered) BottomPanel.SetContent(null); }
+    public async ValueTask DisposeAsync() { if (mapInitialized) await MapInterop.DisposeMapAsync("forest-initiatives-map"); }
+}

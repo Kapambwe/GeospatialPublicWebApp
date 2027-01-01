@@ -1,0 +1,224 @@
+/* App shell: sticky command bar, deep-water navigation rail, and the content canvas. */
+
+.app-shell {
+    min-height: 100vh;
+    color: var(--geo-ink);
+    background: transparent;
+}
+
+/* Command bar ------------------------------------------------------------- */
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    height: 68px;
+    padding: 0 clamp(16px, 3vw, 32px);
+    color: #eaf6f8;
+    background: rgba(7, 27, 39, .94);
+    border-bottom: 1px solid rgba(148, 196, 210, .14);
+    backdrop-filter: blur(14px);
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 20px;
+    font-weight: 750;
+    letter-spacing: -.02em;
+    white-space: nowrap;
+}
+
+.brand-mark {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    color: #04222c;
+    background: linear-gradient(145deg, #5eead4, #2dd4bf 60%, #0ea5a7);
+    box-shadow: 0 0 24px rgba(45, 212, 191, .35);
+    font-size: 18px;
+}
+
+.brand-accent {
+    color: #5eead4;
+}
+
+.brand small {
+    margin-left: 10px;
+    color: #7fa3b3;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: .18em;
+}
+
+.top-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* Workspace --------------------------------------------------------------- */
+.workspace {
+    display: flex;
+    align-items: stretch;
+    min-height: 0;
+}
+
+.sidebar {
+    position: sticky;
+    top: 68px;
+    align-self: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 248px;
+    height: calc(100vh - 68px);
+    padding: 22px 14px;
+    overflow-y: auto;
+    color: #a9c0cb;
+    background: linear-gradient(180deg, #0b2433 0%, #081d29 100%);
+    border-right: 1px solid rgba(148, 196, 210, .1);
+}
+
+.sidebar-label {
+    margin: 18px 12px 8px;
+    color: #61889a;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+}
+
+.sidebar-label:first-child {
+    margin-top: 4px;
+}
+
+.sidebar a {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    color: #a9c0cb;
+    font-size: 13.5px;
+    line-height: 1.4;
+    text-decoration: none;
+    transition: background var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.sidebar a:hover {
+    color: #eafffb;
+    background: rgba(94, 234, 212, .08);
+}
+
+.sidebar a.active {
+    color: #eafffb;
+    background: linear-gradient(90deg, rgba(45, 212, 191, .18), rgba(45, 212, 191, .05));
+    box-shadow: inset 3px 0 0 #2dd4bf;
+}
+
+.sidebar a:focus-visible {
+    outline: 2px solid #2dd4bf;
+    outline-offset: -2px;
+}
+
+.dot {
+    display: inline-block;
+    flex: 0 0 8px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.dot.water { background: #38bdf8; }
+.dot.forest { background: #34c77d; }
+.dot.mining { background: #e0a52a; }
+.dot.agriculture { background: #8fbc5a; }
+.dot.council { background: #9b7bea; }
+
+.sidebar-footer {
+    margin-top: auto;
+    padding: 16px 12px 4px;
+    border-top: 1px solid rgba(148, 196, 210, .12);
+    color: #c3d7df;
+    font-size: 12px;
+}
+
+.sidebar-footer span {
+    display: block;
+    margin-top: 2px;
+    color: #6f93a4;
+    font-size: 11px;
+}
+
+/* Content canvas ---------------------------------------------------------- */
+.main-content {
+    flex: 1;
+    min-width: 0;
+    padding: clamp(20px, 3vw, 40px) clamp(16px, 3vw, 44px) 48px;
+}
+
+.main-content > * {
+    max-width: var(--content-max, 1320px);
+    margin-inline: auto;
+}
+
+/* Responsive -------------------------------------------------------------- */
+@media (max-width: 800px) {
+    .sidebar {
+        width: 64px;
+        padding: 16px 8px;
+    }
+
+    .sidebar a {
+        justify-content: center;
+        gap: 0;
+        padding: 11px 0;
+        font-size: 0;
+    }
+
+    .sidebar a span:not(.dot) {
+        font-size: 17px;
+    }
+
+    .sidebar-label,
+    .sidebar-footer {
+        display: none;
+    }
+
+    .brand small {
+        display: none;
+    }
+
+    .main-content {
+        padding: 18px 14px 40px;
+    }
+}
+
+@media (max-width: 520px) {
+    .topbar {
+        height: 60px;
+        padding-inline: 14px;
+    }
+
+    .workspace {
+        min-height: 0;
+    }
+
+    .sidebar {
+        top: 60px;
+        width: 56px;
+        height: calc(100vh - 60px);
+    }
+
+    .brand {
+        font-size: 18px;
+    }
+}

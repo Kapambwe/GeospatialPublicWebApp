@@ -1,0 +1,42 @@
+@if (Visible)
+{
+    <div class="geo-popover" style="top: @Top; left: @Left; transform: translateX(-50%);">
+        <div class="geo-popover-header">
+            <span class="geo-popover-coords">@Title</span>
+            <button type="button" class="geo-popover-close" @onclick="OnClose" aria-label="Close">×</button>
+        </div>
+        <div class="geo-popover-body">
+            @if (Rows is { Count: > 0 })
+            {
+                <ul class="geo-timeline-list">
+                    @foreach (var row in Rows)
+                    {
+                        <li class="geo-timeline-row @(row.Selected ? "is-selected" : "")" @onclick="() => OnRowSelected.InvokeAsync(row)">
+                            <span class="geo-timeline-marker"></span>
+                            <span class="geo-timeline-year">@row.Key</span>
+                            <span class="geo-class-swatch" style="background-color: @row.Color;"></span>
+                            <span class="geo-class-label">@row.Label</span>
+                        </li>
+                    }
+                </ul>
+            }
+            else
+            {
+                @ChildContent
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; } = true;
+    [Parameter] public string Title { get; set; } = "Lat -17.751 Lon -57.316";
+    [Parameter] public string Top { get; set; } = "140px";
+    [Parameter] public string Left { get; set; } = "50%";
+    [Parameter] public IReadOnlyList<MapPopoverRow>? Rows { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<MapPopoverRow> OnRowSelected { get; set; }
+
+    public sealed record MapPopoverRow(string Key, string Label, string Color, bool Selected = false);
+}

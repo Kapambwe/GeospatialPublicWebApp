@@ -1,0 +1,150 @@
+@page "/satellite-timeline"
+@implements IAsyncDisposable
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@using System.Text.Json
+@inject ISatelliteImageryService ImageryService
+@inject IMapInteropService MapInterop
+@inject IForestInitiativeService InitiativeService
+@inject ILandService LandService
+@inject IWaterService WaterService
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+<PageTitle>Satellite timeline | GeoAtlas</PageTitle>
+
+@if (isDraggingDivider)
+{
+    <div class="geo-compare-drag-overlay"
+         @onpointermove="OnDividerDragAsync"
+         @onpointerup="StopDividerDrag"
+         @onpointerleave="StopDividerDrag"></div>
+}
+<div class="geo-compare-divider"
+     style="left: @($"{comparePosition}%");"
+     @onpointerdown="StartDividerDrag"
+     title="Drag left or right to compare">
+    <span class="geo-compare-handle">↔</span>
+</div>
+
+<div class="geo-attribution-bar">
+    Satellite comparison · public-cleared raster scenes
+</div>
+
+<div class="geo-scale-bar">
+    <span><strong>Divider: @comparePosition.ToString("N0")%</strong> | Opacity: @beforeOpacity.ToString("P0")</span>
+</div>
+
+@code {
+    private const string MapId = "geoatlas-bg-map";
+    private bool isDraggingDivider;
+
+    private void StartDividerDrag() => isDraggingDivider = true;
+    private void StopDividerDrag() => isDraggingDivider = false;
+
+    private async Task OnDividerDragAsync(PointerEventArgs e)
+    {
+        if (!isDraggingDivider) return;
+        // Approximate viewport width fallback (1280) if not measured; works smoothly for relative drag
+        var pct = Math.Clamp((e.ClientX / 1280.0) * 100.0, 0, 100);
+        comparePosition = Math.Round(pct, 1);
+        await MapInterop.SetRasterComparePositionAsync(MapId, "after", comparePosition);
+    }
+    private GeoBoundingBox extent = new(21, -18, 33, -8);
+    private IReadOnlyList<SatelliteScene> scenes = [];
+    private SatelliteScene? before;
+    private SatelliteScene? after;
+    private double beforeOpacity = .55;
+    private double comparePosition = 50;
+    private string? error;
+    private bool initialized;
+    private bool panelRegistered;
+    private PublicForestInitiativeDetail? initiative;
+    private PublicLandParcelDetail? landParcel;
+    private PublicWaterbody? waterbody;
+    [SupplyParameterFromQuery(Name = "initiative")] public string? InitiativeId { get; set; }
+    [SupplyParameterFromQuery(Name = "landParcel")] public string? LandParcelId { get; set; }
+    [SupplyParameterFromQuery(Name = "waterbody")] public string? WaterbodyId { get; set; }
+    protected override async Task OnInitializedAsync()
+    {
+        BottomPanel.SetTabs([new BottomPanelTab("timeline-scenes", "Scenes", SceneControls), new BottomPanelTab("timeline-display", "Compare", CompareControls)]);
+        panelRegistered = true;
+        try
+        {
+            DateTimeOffset from = DateTimeOffset.UtcNow.AddYears(-2), to = DateTimeOffset.UtcNow;
+            if (!string.IsNullOrWhiteSpace(InitiativeId))
+            {
+                initiative = await InitiativeService.GetAsync(InitiativeId);
+                if (initiative is not null)
+                {
+                    if (initiative.Initiative.StartDate.HasValue) from = initiative.Initiative.StartDate.Value;
+                    if (initiative.Initiative.EndDate.HasValue && initiative.Initiative.EndDate.Value < DateTimeOffset.UtcNow) to = initiative.Initiative.EndDate.Value;
+                    if (!string.IsNullOrWhiteSpace(initiative.Initiative.GeometryJson)) extent = GetBounds(initiative.Initiative.GeometryJson!);
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(LandParcelId))
+            {
+                landParcel = await LandService.GetParcelAsync(LandParcelId);
+                if (landParcel is not null && !string.IsNullOrWhiteSpace(landParcel.Parcel.GeometryJson)) extent = GetBounds(landParcel.Parcel.GeometryJson!);
+            }
+            if (!string.IsNullOrWhiteSpace(WaterbodyId))
+            {
+                waterbody = await WaterService.GetWaterbodyAsync(WaterbodyId);
+                if (waterbody is not null && !string.IsNullOrWhiteSpace(waterbody.GeometryJson)) extent = GetBounds(waterbody.GeometryJson!);
+            }
+            scenes = await ImageryService.GetScenesAsync(extent, from, to, domain: waterbody is not null ? "water" : null);
+            before = scenes.OrderBy(x => x.AcquiredAt).FirstOrDefault();
+            after = scenes.OrderByDescending(x => x.AcquiredAt).FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            error = $"Satellite scenes could not be loaded. {ex.Message}";
+            scenes = [];
+            before = after = null;
+        }
+    }
+
+    private RenderFragment SceneControls => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">SATELLITE SCENES</div>@if (error is not null) { <div role="alert">@error</div> }else if (scenes.Count == 0) { <p>No published satellite scenes are available for this extent and date range.</p> }<label>Before scene<select value="@before?.Id" @onchange="BeforeChanged" disabled="@(scenes.Count == 0)"><option value="">Select a scene</option>@foreach (var scene in scenes) { <option value="@scene.Id">@scene.AcquiredAt.ToString("yyyy-MM-dd") · @scene.Title</option> }</select></label><label>After scene<select value="@after?.Id" @onchange="AfterChanged" disabled="@(scenes.Count == 0)"><option value="">Select a scene</option>@foreach (var scene in scenes) { <option value="@scene.Id">@scene.AcquiredAt.ToString("yyyy-MM-dd") · @scene.Title</option> }</select></label><FluentButton Appearance="Appearance.Accent" Disabled="@(before is null || after is null)" @onclick="ApplyComparisonAsync">Apply comparison</FluentButton></div></div>;
+
+    private RenderFragment CompareControls => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">DISPLAY</div><label>Divider: @comparePosition.ToString("N0")%<input type="range" min="0" max="100" step="1" value="@comparePosition" @oninput="CompareChanged" /></label><label>Before opacity: @beforeOpacity.ToString("P0")<input type="range" min="0" max="1" step="0.05" value="@beforeOpacity" @oninput="OpacityChanged" /></label>@if (before is not null) { <div><strong>Before:</strong> @before.Sensor · @before.AcquiredAt.ToString("dd MMM yyyy") · @before.CloudCoverPercent% cloud</div> }@if (after is not null) { <div><strong>After:</strong> @after.Sensor · @after.AcquiredAt.ToString("dd MMM yyyy") · @after.CloudCoverPercent% cloud</div> }</div></div>;
+
+    private static GeoBoundingBox GetBounds(string geometryJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(geometryJson);
+            var points = new List<(double Lon, double Lat)>();
+            CollectCoordinates(doc.RootElement.TryGetProperty("coordinates", out var coordinates) ? coordinates : default, points);
+            return points.Count == 0 ? new(21, -18, 33, -8) : new(points.Min(x => x.Lon), points.Min(x => x.Lat), points.Max(x => x.Lon), points.Max(x => x.Lat));
+        }
+        catch (JsonException) { return new(21, -18, 33, -8); }
+    }
+    private static void CollectCoordinates(JsonElement value, List<(double Lon, double Lat)> points)
+    {
+        if (value.ValueKind != JsonValueKind.Array) return;
+        var values = value.EnumerateArray().ToArray();
+        if (values.Length >= 2 && values[0].ValueKind == JsonValueKind.Number && values[1].ValueKind == JsonValueKind.Number) { points.Add((values[0].GetDouble(), values[1].GetDouble())); return; }
+        foreach (var child in values) CollectCoordinates(child, points);
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        initialized = true;
+        await MapInterop.InitializeAsync(MapId, new MapOptions(-13.13, 27.85, 6, "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap contributors"));
+        await ApplyComparisonAsync();
+    }
+    private void BeforeChanged(ChangeEventArgs e) => before = scenes.FirstOrDefault(x => x.Id == e.Value?.ToString());
+    private void AfterChanged(ChangeEventArgs e) => after = scenes.FirstOrDefault(x => x.Id == e.Value?.ToString());
+    private async Task OpacityChanged(ChangeEventArgs e) { if (double.TryParse(e.Value?.ToString(), out var value)) { beforeOpacity = value; if (initialized) await MapInterop.SetRasterOpacityAsync(MapId, "before", value); } }
+    private async Task CompareChanged(ChangeEventArgs e) { if (double.TryParse(e.Value?.ToString(), out var value)) { comparePosition = value; if (initialized) await MapInterop.SetRasterComparePositionAsync(MapId, "after", value); } }
+    private async Task ApplyComparisonAsync()
+    {
+        if (!initialized || before is null || after is null) return;
+        await MapInterop.AddRasterLayerAsync(MapId, "before", before.TileUrl, before.Attribution, beforeOpacity);
+        await MapInterop.AddRasterLayerAsync(MapId, "after", after.TileUrl, after.Attribution, 1);
+        await MapInterop.SetRasterComparePositionAsync(MapId, "after", comparePosition);
+        await MapInterop.FitBoundsAsync(MapId, extent);
+    }
+    public void Dispose() { if (panelRegistered) BottomPanel.SetTabs([]); }
+    public async ValueTask DisposeAsync() { if (initialized) { await MapInterop.RemoveRasterLayerAsync(MapId, "before"); await MapInterop.RemoveRasterLayerAsync(MapId, "after"); } }
+}

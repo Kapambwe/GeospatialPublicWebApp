@@ -1,0 +1,59 @@
+@page "/council-land"
+@implements IAsyncDisposable
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@using System.Text.Json
+@inject ILandService LandService
+@inject IGeospatialLayerService LayerService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+
+<PageTitle>Council land | GeoAtlas</PageTitle>
+<div class="geo-attribution-bar">Council land and generalized geography context</div>
+@code {
+    private string search = string.Empty; private bool loading = true; private bool mapInitialized; private string? error; private PagedResult<PublicLandParcel> parcels = new([], 0, 1, 25); private PublicLandSummary? summary;
+    private readonly List<ContextLayer> contextLayers = [new("public-parcels", "Public parcels", "#b18cff", true), new("properties", "Properties", "#f97316", false), new("roads", "Roads", "#64748b", false), new("waterbodies", "Waterbodies", "#38bdf8", false), new("protected-areas", "Protected areas", "#41c77d", false), new("infrastructure", "Infrastructure", "#64748b", false), new("land-h3", "H3 aggregation", "#14b8a6", false), new("land-applications", "Application status", "#f4b942", false), new("land-disputes", "Dispute status", "#f97316", false), new("land-conflicts", "Conflict status", "#ef4444", false)];
+    protected override async Task OnInitializedAsync() { summary = await LandService.GetSummaryAsync(); BottomPanel.SetContent(BottomContent); await LoadAsync(); }
+    protected override async Task OnAfterRenderAsync(bool firstRender) { if (!firstRender) return; mapInitialized = true; await RenderContextAsync(); }
+    private async Task LoadAsync() { loading = true; error = null; try { parcels = await LandService.SearchParcelsAsync(search); if (mapInitialized) await RenderContextAsync(); } catch (Exception ex) { error = $"Public land data could not be loaded: {ex.Message}"; } finally { loading = false; } }
+    private async Task ToggleLayerAsync(ContextLayer layer) { layer.Enabled = !layer.Enabled; if (!mapInitialized) return; if (layer.Enabled) await RenderLayerAsync(layer); else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", layer.Id); }
+    private async Task RenderContextAsync() { foreach (var layer in contextLayers) { if (layer.Enabled) await RenderLayerAsync(layer); else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", layer.Id); } }
+    private async Task RenderLayerAsync(ContextLayer layer) { var query = new SpatialQuery(PageSize: 100); GeoJsonFeatureCollection data; if (layer.Id == "public-parcels") data = new GeoJsonFeatureCollection(parcels.Items.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => JsonSerializer.Deserialize<JsonElement>(x.GeometryJson!) is var geometry ? JsonSerializer.SerializeToElement(new { type = "Feature", geometry, properties = new { id = x.PublicId, name = x.Name, privacy = x.GeometryPrivacy.ToString() } }) : default).Where(x => x.ValueKind != JsonValueKind.Undefined).ToArray()); else if (layer.Id == "land-h3") { var cells = await LandService.GetH3Async(); data = new GeoJsonFeatureCollection(cells.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => { using var doc = JsonDocument.Parse(x.GeometryJson!); return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = doc.RootElement, properties = new { h3Cell = x.H3Cell, observations = x.ObservationCount, areaHectares = x.AffectedAreaHectares, privacy = x.GeometryPrivacy.ToString() } }); }).ToArray()); } else data = await LayerService.QueryLayerAsync(layer.Id, query); await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", layer.Id, data, new LayerStyle(layer.Color, layer.Color, .2, 2)); }
+    public async ValueTask DisposeAsync() { BottomPanel.SetContent(null); if (mapInitialized) foreach (var layer in contextLayers) await MapInterop.RemoveLayerAsync("geoatlas-bg-map", layer.Id); }
+
+    private RenderFragment BottomContent => __builder =>
+    {
+        <div class="geo-bottom-section" style="min-width:240px;">
+            <div class="geo-bottom-kicker">COUNCIL LAND · SEARCH</div>
+            <div style="display:flex;gap:6px;">
+                <input @bind="search" placeholder="Search parcel, council, zoning"
+                       style="flex:1;padding:5px 8px;background:var(--geo-bg-canvas);color:var(--geo-text-primary);border:1px solid var(--geo-border);border-radius:4px;font-size:12px;" />
+                <button type="button" @onclick="LoadAsync"
+                        style="padding:5px 10px;background:var(--geo-accent);color:#04141d;font-weight:600;border:none;border-radius:4px;cursor:pointer;font-size:12px;">Search</button>
+            </div>
+            @if (summary is not null)
+            {
+                <div style="font-size:11.5px;color:var(--geo-text-secondary);">
+                    Parcels: <strong>@summary.PublishedParcels</strong> · Zoning: <strong>@summary.ZoningRecords</strong> · Disputes: <strong>@summary.ActiveDisputes</strong>
+                </div>
+            }
+        </div>
+        <div class="geo-bottom-section" style="flex:1;min-width:0;max-height:130px;overflow-y:auto;">
+            <div class="geo-bottom-kicker">CONTEXT LAYERS</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;font-size:11.5px;">
+                @foreach (var layer in contextLayers)
+                {
+                    <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--geo-text-secondary);">
+                        <input type="checkbox" checked="@layer.Enabled" @onchange="() => ToggleLayerAsync(layer)" />
+                        <span style="width:8px;height:8px;border-radius:50%;background:@layer.Color;display:inline-block;"></span>
+                        @layer.Name
+                    </label>
+                }
+            </div>
+        </div>
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">LAND TOOLS</div><FluentButton Appearance="Appearance.Outline" Href="encroachment">Encroachment watch</FluentButton><FluentButton Appearance="Appearance.Outline" Href="satellite-timeline?landParcel=LAND-001">Satellite timeline</FluentButton></div>
+    };
+    private sealed class ContextLayer(string id, string name, string color, bool enabled) { public string Id { get; } = id; public string Name { get; } = name; public string Color { get; } = color; public bool Enabled { get; set; } = enabled; }
+}
+

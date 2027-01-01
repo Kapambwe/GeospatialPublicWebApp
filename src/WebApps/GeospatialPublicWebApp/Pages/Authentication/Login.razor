@@ -1,0 +1,10 @@
+@page "/login"
+@using GeospatialPublicWebApp.Services
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+@inject AuthenticationStateProvider Authentication
+@inject NavigationManager Navigation
+@inject GeospatialPublicWebApp.Services.GeospatialFeatureFlags Features
+<PageTitle>Sign in | GeoAtlas</PageTitle>
+<div class="login-shell"><FluentCard Class="login-card"><div class="brand-mark">◎</div><div class="eyebrow">PUBLIC GEOSPATIAL INTELLIGENCE</div><h1>Sign in to GeoAtlas</h1><p>Access published water, forest, mining, agriculture, council land, and encroachment data.</p><FluentButton Appearance="Appearance.Accent" @onclick="SignInAsync">Continue as public viewer</FluentButton><small>@(UseOidc ? "Sign-in is handled by the platform identity provider." : "Development sign-in represents the public-viewer identity boundary. Configure Authentication:UseOidc for production.")</small></FluentCard></div>
+@code { private bool UseOidc => Features.UseOidc; protected override void OnInitialized() => BottomPanel.SetContent(LoginTools); private RenderFragment LoginTools => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">PUBLIC VIEWER ACCESS</div><span>@(UseOidc ? "Sign-in is managed by the configured identity provider." : "Public-viewer development sign-in is active.")</span></div><div class="geo-bottom-section"><FluentButton Appearance="Appearance.Outline" Href="/">Return to map</FluentButton></div></div>; private async Task SignInAsync() { if (UseOidc) { Navigation.NavigateTo(Features.LoginPath); return; } if (Authentication is PublicViewerAuthenticationStateProvider devAuth) await devAuth.SignInAsync(); Navigation.NavigateTo($"{Features.BasePath}/"); } public void Dispose() => BottomPanel.SetContent(null); }

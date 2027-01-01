@@ -1,0 +1,93 @@
+@page "/catalogue"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@implements IDisposable
+@inject IGeospatialCatalogueService CatalogueService
+@inject BottomPanelState BottomPanel
+@inject DetailDialogState DetailDialog
+
+<PageTitle>Data catalogue | GeoAtlas</PageTitle>
+<div class="geo-attribution-bar">Data Catalogue · Trusted public datasets</div>
+
+@code {
+    private IReadOnlyList<PublicCatalogueItem> items = [];
+    private string search = string.Empty;
+    private string domain = string.Empty;
+    private bool isLoading = true;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        BottomPanel.SetContent(BottomContent);
+        await SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        isLoading = true;
+        error = null;
+        BottomPanel.SetContent(BottomContent);
+        try
+        {
+            var selectedDomain = Enum.TryParse<GeoDomain>(domain, ignoreCase: true, out var parsedDomain)
+                ? parsedDomain
+                : (GeoDomain?)null;
+            var result = await CatalogueService.SearchAsync(new CatalogueQuery(Search: search, Domain: selectedDomain));
+            items = result.Items;
+        }
+        catch (Exception ex)
+        {
+            error = $"Catalogue could not be loaded: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+            BottomPanel.SetContent(BottomContent);
+        }
+    }
+
+    private RenderFragment BottomContent => __builder =>
+    {
+        <div class="geo-bottom-section" style="min-width:260px;">
+            <div class="geo-bottom-kicker">DATA CATALOGUE · SEARCH</div>
+            <div style="display:flex;gap:6px;">
+                <input @bind="search" @bind:event="oninput" placeholder="Search catalogue"
+                       style="flex:1;padding:5px 8px;background:var(--geo-bg-canvas);color:var(--geo-text-primary);border:1px solid var(--geo-border);border-radius:4px;font-size:12px;" />
+                <select @bind="domain" style="padding:5px;background:var(--geo-bg-canvas);color:var(--geo-text-primary);border:1px solid var(--geo-border);border-radius:4px;font-size:12px;">
+                    <option value="">All</option><option value="Water">Water</option><option value="Forest">Forest</option><option value="Mining">Mining</option><option value="Council">Council</option><option value="Land">Land</option>
+                </select>
+                <button type="button" @onclick="SearchAsync"
+                        style="padding:5px 10px;background:var(--geo-accent);color:#04141d;font-weight:600;border:none;border-radius:4px;cursor:pointer;font-size:12px;">Go</button>
+            </div>
+        </div>
+        <div class="geo-bottom-section" style="flex:1;min-width:0;max-height:130px;overflow-y:auto;">
+            <div class="geo-bottom-kicker">PUBLISHED DATASETS (@items.Count)</div>
+            @if (error is not null) { <div style="color:#ff8a80;font-size:12px;">@error</div> }
+            else if (isLoading) { <div style="color:var(--geo-text-muted);font-size:12px;">Loading published datasets…</div> }
+            else
+            {
+                <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                    @foreach (var item in items.Take(8))
+                    {
+                        <button type="button" @onclick="() => OpenDatasetDialog(item)"
+                                style="padding:5px 8px;background:rgba(86,194,230,0.08);border:1px solid var(--geo-border);border-radius:4px;font-size:11.5px;color:var(--geo-text-primary);cursor:pointer;text-align:left;">
+                            <strong>@item.Name</strong> · @item.Domain · <span style="color:var(--geo-accent);">@item.Quality</span>
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    private void OpenDatasetDialog(PublicCatalogueItem item)
+    {
+        DetailDialog.Open(item.Name, @<div style="display:flex;flex-direction:column;gap:10px;">
+            <div><strong>Domain:</strong> @item.Domain · <strong>Cadence:</strong> @item.Cadence · <strong>Quality:</strong> @item.Quality</div>
+            <p>@item.Description</p>
+            <a href="@($"feature/{item.Id}")" style="color:var(--geo-accent);">Open full feature details →</a>
+        </div>);
+    }
+
+    public void Dispose() => BottomPanel.SetContent(null);
+}

@@ -1,0 +1,141 @@
+@page "/land-analysis"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@implements IAsyncDisposable
+@inject IGeospatialAnalysisService AnalysisService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+<PageTitle>Land analysis | GeoAtlas</PageTitle>
+<div class="page-heading">
+    <div>
+        <div class="eyebrow">LAND ANALYSIS</div>
+        <h1>Land-use conformance</h1>
+        <p>Compare approved land use with published observations and see where generalized boundaries disagree.</p>
+    </div>
+</div>
+
+<FluentCard Class="analysis-setup">
+    <div class="card-kicker">STEP 1 · RUN</div>
+    <h2>Check the council area</h2>
+    <p class="analysis-help">This screening compares approved use with what has been published for the area. It flags places for a closer look; it is not an enforcement decision.</p>
+</FluentCard>
+
+@if (error is not null)
+{
+    <FluentMessageBar Intent="MessageIntent.Error">@error</FluentMessageBar>
+}
+
+@if (isLoading)
+{
+    <div class="analysis-loading" role="status" aria-live="polite">
+        <FluentProgressRing />
+        <p>Comparing approved and observed land use…</p>
+    </div>
+}
+else if (result is not null)
+{
+    <section class="analysis-output" aria-labelledby="land-analysis-title">
+        <div class="section-heading">
+            <div>
+                <div class="card-kicker">STEP 2 · READ THE RESULT</div>
+                <h2 id="land-analysis-title">Conformance result</h2>
+                <p class="analysis-timestamp">Generated @result.GeneratedAt.LocalDateTime.ToString("dd MMM yyyy HH:mm") · result @result.AnalysisId</p>
+            </div>
+        </div>
+
+        @if (result.Metrics.Count > 0)
+        {
+            <div class="analysis-metrics">
+                @foreach (var metric in result.Metrics)
+                {
+                    <FluentCard>
+                        <div class="card-kicker">@metric.Label.ToUpperInvariant()</div>
+                        <h2>@metric.Value.ToString("N1") <small>@metric.Unit</small></h2>
+                        <p>@metric.Trend</p>
+                    </FluentCard>
+                }
+            </div>
+        }
+
+        <div class="analysis-result-grid">
+            <FluentCard Class="analysis-result">
+                <div class="card-kicker">PUBLIC EVIDENCE</div>
+                <h3>Generalized result</h3>
+                @if (result.Caveats.Count == 0)
+                {
+                    <p class="analysis-help">No caveats were reported for this result.</p>
+                }
+                else
+                {
+                    <ul class="analysis-observations">
+                        @foreach (var caveat in result.Caveats)
+                        {
+                            <li>@caveat.Message</li>
+                        }
+                    </ul>
+                }
+            </FluentCard>
+            <div class="geo-attribution-bar">Land-use result · generalized public geometry</div>
+        </div>
+    </section>
+}
+else
+{
+    <FluentCard Class="analysis-empty">
+        <div class="empty-icon">⌖</div>
+        <h2>No result yet</h2>
+        <p>Press <strong>Run conformance analysis</strong> to compare approved and observed land use. The summary, limits, and map will appear here.</p>
+    </FluentCard>
+}
+
+@code {
+    private const string MapId = "geoatlas-bg-map";
+    private const string ResultLayerId = "land-analysis-result";
+    private SpatialAnalysisResult? result;
+    private string? error;
+    private bool isLoading;
+    private bool mapInitialized;
+    private DateTime fromDate = DateTime.UtcNow.AddYears(-1).Date;
+    private DateTime toDate = DateTime.UtcNow.Date;
+
+    protected override void OnInitialized() => BottomPanel.SetContent(AnalysisControls);
+    private RenderFragment AnalysisControls => @<div class="geo-bottom-controls">
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">LAND-USE CONFORMANCE</div>
+            <FluentButton Appearance="Appearance.Accent" Disabled="@isLoading" @onclick="RunAsync">@(isLoading ? "Analysing…" : "Run conformance analysis")</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" Href="council-land">Browse public parcels</FluentButton>
+            @if (result is not null || error is not null) { <FluentButton Appearance="Appearance.Outline" Disabled="@isLoading" @onclick="ClearAsync">Clear results</FluentButton> }
+        </div>
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">ANALYSIS WINDOW</div><label>From<input type="date" @bind="fromDate" /></label><label>To<input type="date" @bind="toDate" /></label></div>
+    </div>;
+
+    private async Task RunAsync()
+    {
+        isLoading = true; error = null;
+        try
+        {
+            result = await AnalysisService.AnalyseAsync(new SpatialAnalysisRequest(["council", "encroachment", "forest", "mining", "water"], new GeoBoundingBox(21, -18, 33, -8), ToUtcOffset(fromDate), ToUtcOffset(toDate), null, AnalysisOperation.EncroachmentRisk));
+        }
+        catch (Exception ex) { error = $"Land analysis could not be completed: {ex.Message}"; }
+        finally { isLoading = false; }
+    }
+
+    private static DateTimeOffset ToUtcOffset(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    private async Task ClearAsync()
+    {
+        result = null; error = null;
+        if (mapInitialized) { await MapInterop.RemoveLayerAsync(MapId, ResultLayerId); mapInitialized = false; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (result is null || mapInitialized) return;
+        mapInitialized = true;
+        if (result.Features is not null) await MapInterop.AddGeoJsonAsync(MapId, ResultLayerId, result.Features, new LayerStyle("#b18cff", "#ff6b6b", .25, 2));
+    }
+
+    public async ValueTask DisposeAsync() { if (mapInitialized) await MapInterop.RemoveLayerAsync(MapId, ResultLayerId); }
+    public void Dispose() => BottomPanel.SetContent(null);
+}

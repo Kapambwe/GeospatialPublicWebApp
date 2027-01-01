@@ -1,0 +1,58 @@
+@page "/encroachment"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@implements IDisposable
+@inject IEncroachmentService EncroachmentService
+@inject BottomPanelState BottomPanel
+
+<PageTitle>Encroachment watch | GeoAtlas</PageTitle>
+
+<div class="geo-attribution-bar">
+    Land Integrity · Published suspected and verified conflicts
+</div>
+
+@code {
+    private EncroachmentSummary? summary;
+    private IReadOnlyList<PublicGeoFeature<EncroachmentProperties>> alerts = [];
+    private string search = string.Empty;
+    private IEnumerable<PublicGeoFeature<EncroachmentProperties>> VisibleAlerts => alerts.Where(alert => string.IsNullOrWhiteSpace(search) || alert.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || alert.Properties.Severity.Contains(search, StringComparison.OrdinalIgnoreCase) || alert.Properties.ReviewStatus.Contains(search, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        BottomPanel.SetContent(BottomContent);
+        var query = new SpatialQuery(Domains: [GeoDomain.Land], PageSize: 25);
+        summary = await EncroachmentService.GetSummaryAsync(query);
+        alerts = (await EncroachmentService.SearchAsync(query)).Items;
+        BottomPanel.SetContent(BottomContent);
+    }
+
+    private RenderFragment BottomContent => __builder =>
+    {
+        <div class="geo-bottom-section" style="min-width:220px;">
+            <div class="geo-bottom-kicker">ENCROACHMENT WATCH</div>
+            @if (summary is not null)
+            {
+                <div style="font-size:12px;color:var(--geo-text-secondary);">
+                    Alerts: <strong>@summary.Total</strong> · Verified: <strong>@summary.Verified</strong> · Area: <strong>@summary.AffectedAreaHectares.ToString("N1") ha</strong>
+                </div>
+            }
+            <div style="font-size:11px;color:var(--geo-text-muted);">Alerts are not verdicts; sensitive boundaries remain restricted.</div>
+        </div>
+        <div class="geo-bottom-section" style="flex:1;min-width:0;max-height:130px;overflow-y:auto;">
+            <div class="geo-bottom-kicker">PUBLISHED ALERTS (@VisibleAlerts.Count())</div>
+            <input @bind="search" @bind:event="oninput" placeholder="Filter by area, severity, or review status" />
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                @foreach (var alert in VisibleAlerts.Take(12))
+                {
+                    <div style="padding:5px 8px;background:rgba(86,194,230,0.08);border:1px solid var(--geo-border);border-radius:4px;font-size:11.5px;">
+                        <strong>@alert.Name</strong> · @alert.Properties.Severity · <span style="color:var(--geo-accent);">@alert.Properties.ReviewStatus</span>
+                    </div>
+                }
+            </div>
+        </div>
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">PUBLIC INTAKE</div><FluentButton Appearance="Appearance.Outline" Href="encroachment/report">Report a possible issue</FluentButton></div>
+    };
+
+    public void Dispose() => BottomPanel.SetContent(null);
+}

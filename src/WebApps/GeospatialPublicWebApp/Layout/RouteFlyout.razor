@@ -1,0 +1,11 @@
+@using GeospatialPublicWebApp.Services
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment Content { get; set; } = default!;
+
+    protected override void OnInitialized() => BottomPanel.SetContent(Content);
+
+    public void Dispose() => BottomPanel.SetContent(null);
+}

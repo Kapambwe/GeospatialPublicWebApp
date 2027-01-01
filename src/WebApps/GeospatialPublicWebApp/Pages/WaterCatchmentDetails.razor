@@ -1,0 +1,90 @@
+@page "/water/catchments/{PublicId}"
+@implements IAsyncDisposable
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@using System.Text.Json
+@inject IWaterService WaterService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+
+<PageTitle>Catchment details | GeoAtlas</PageTitle>
+<FluentStack Orientation="Orientation.Vertical" Style="padding:24px; max-width:1200px; margin:auto;">
+    @if (loading)
+    {
+        <FluentProgressRing />
+    }
+    else if (detail is null)
+    {
+        <FluentMessageBar Intent="MessageIntent.Warning">This catchment is not available as a published public record.</FluentMessageBar>
+    }
+    else
+    {
+        <div class="page-heading"><div><div class="eyebrow">PUBLIC WATER CATCHMENT</div><h1>@detail.Name</h1><p>Generalized geometry and reviewed water-level observations. Values are publication-safe summaries.</p></div></div>
+        <FluentCard><strong>Evidence:</strong> @detail.Quality · <strong>Waterbodies:</strong> @detail.WaterbodyCount · <strong>Observations:</strong> @detail.ObservationCount · <strong>Source:</strong> @detail.Source</FluentCard>
+        <div id="water-catchment-detail-map" class="map-surface" style="height:420px"><div class="map-caption">Generalized catchment boundary</div></div>
+        <FluentCard>
+            <h2>Observation timeline</h2>
+            @if (detail.Observations.Count == 0)
+            {
+                <p>No reviewed observations are available for the selected period.</p>
+            }
+            else
+            {
+                <FluentDataGrid Items="detail.Observations.AsQueryable()" TGridItem="PublicWaterCatchmentObservation">
+                    <PropertyColumn Property="@(x => x.ObservedAt)" Title="Observed" />
+                    <PropertyColumn Property="@(x => x.WaterbodyPublicId)" Title="Waterbody" />
+                    <PropertyColumn Property="@(x => x.Level)" Title="Level" />
+                    <PropertyColumn Property="@(x => x.Unit)" Title="Unit" />
+                    <PropertyColumn Property="@(x => x.Quality)" Title="Evidence" />
+                </FluentDataGrid>
+            }
+        </FluentCard>
+        <p class="map-caption">Published @detail.PublishedAt.ToString("u"). Geometry privacy: @detail.GeometryPrivacy.</p>
+    }
+</FluentStack>
+
+@code {
+    [Parameter] public string PublicId { get; set; } = string.Empty;
+    private PublicWaterCatchmentDetail? detail;
+    private bool loading = true;
+    private bool initialized;
+    private DateTime fromDate = DateTime.UtcNow.AddYears(-1).Date;
+    private DateTime toDate = DateTime.UtcNow.Date;
+    protected override void OnInitialized() => BottomPanel.SetContent(CatchmentTools);
+    private RenderFragment CatchmentTools => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">OBSERVATION PERIOD</div><label>From<input type="date" @bind="fromDate" /></label><label>To<input type="date" @bind="toDate" /></label><FluentButton Appearance="Appearance.Accent" @onclick="ApplyPeriodAsync">Apply period</FluentButton></div><div class="geo-bottom-section"><div class="geo-bottom-kicker">MAP AND RECORD</div><FluentButton Appearance="Appearance.Outline" Href="water">Back to water explorer</FluentButton><FluentButton Appearance="Appearance.Outline" Disabled="@(!initialized)" @onclick='() => MapInterop.ZoomInAsync("water-catchment-detail-map")'>Zoom in</FluentButton><FluentButton Appearance="Appearance.Outline" Disabled="@(!initialized)" @onclick='() => MapInterop.ZoomOutAsync("water-catchment-detail-map")'>Zoom out</FluentButton></div></div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        detail = await WaterService.GetCatchmentAsync(PublicId, ToUtcOffset(fromDate), ToUtcOffset(toDate));
+        loading = false;
+    }
+
+    private async Task ApplyPeriodAsync()
+    {
+        loading = true;
+        detail = await WaterService.GetCatchmentAsync(PublicId, ToUtcOffset(fromDate), ToUtcOffset(toDate));
+        loading = false;
+    }
+
+    private static DateTimeOffset ToUtcOffset(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || detail is null) return;
+        initialized = true;
+        await MapInterop.InitializeAsync("water-catchment-detail-map", new MapOptions(-13.13, 27.85, 7, "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", "© OpenStreetMap contributors"));
+        if (!string.IsNullOrWhiteSpace(detail.GeometryJson))
+        {
+            using var geometry = JsonDocument.Parse(detail.GeometryJson);
+            var feature = JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { id = detail.PublicId, name = detail.Name, privacy = detail.GeometryPrivacy.ToString(), quality = detail.Quality } });
+            await MapInterop.AddGeoJsonAsync("water-catchment-detail-map", "public-water-catchment", new GeoJsonFeatureCollection([feature]), new LayerStyle("#0284c7", "#0284c7", .18, 3));
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        BottomPanel.SetContent(null);
+        if (initialized) await MapInterop.DisposeMapAsync("water-catchment-detail-map");
+    }
+}

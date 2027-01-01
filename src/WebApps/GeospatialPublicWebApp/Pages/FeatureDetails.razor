@@ -1,0 +1,11 @@
+@page "/feature/{PublicId}"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@inject IGeospatialCatalogueService CatalogueService
+@inject NavigationManager Navigation
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+<PageTitle>Dataset details | GeoAtlas</PageTitle>
+@if (isLoading) { <FluentCard><p>Loading dataset metadata…</p></FluentCard> } else if (item is null) { <FluentMessageBar Intent="MessageIntent.Warning">This published dataset was not found.</FluentMessageBar> } else { <div class="page-heading"><div><div class="eyebrow">DATASET DETAILS</div><h1>@item.Name</h1><p>@item.Description</p></div><FluentButton Appearance="Appearance.Accent" Href="catalogue">Back to catalogue</FluentButton></div><div class="analysis-metrics"><FluentCard><div class="card-kicker">DOMAIN</div><h2>@item.Domain</h2><p>Published domain</p></FluentCard><FluentCard><div class="card-kicker">QUALITY</div><h2>@item.Quality</h2><p>Publication quality label</p></FluentCard><FluentCard><div class="card-kicker">CADENCE</div><h2>@item.Cadence</h2><p>Expected refresh rhythm</p></FluentCard></div><FluentCard><div class="card-kicker">PROVENANCE</div><p>Last published update: @item.LastUpdatedAt.ToString("dd MMM yyyy HH:mm") UTC</p><p>Access is limited to approved public fields, generalized geometry, aggregate values, and publication-safe metadata.</p></FluentCard>}
+@code { [Parameter] public string PublicId { get; set; } = string.Empty; private PublicCatalogueItem? item; private bool isLoading = true; protected override async Task OnInitializedAsync() { BottomPanel.SetContent(DatasetTools); item = await CatalogueService.GetAsync(PublicId); isLoading = false; } private RenderFragment DatasetTools => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">DATASET ACTIONS</div><FluentButton Appearance="Appearance.Accent" Href="catalogue">Back to catalogue</FluentButton></div>@if (item is not null) { <div class="geo-bottom-section"><div class="geo-bottom-kicker">PUBLICATION METADATA</div><span>@item.Domain · @item.Quality · @item.Cadence</span><span>Updated @item.LastUpdatedAt.ToString("dd MMM yyyy")</span></div> }</div>; public void Dispose() => BottomPanel.SetContent(null); }

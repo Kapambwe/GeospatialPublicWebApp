@@ -1,0 +1,15 @@
+﻿<CascadingAuthenticationState><Router AppAssembly="@typeof(App).Assembly">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(Layout.MainLayout)"><NotAuthorized><LayoutView Layout="@typeof(Layout.MainLayout)"><Login /></LayoutView></NotAuthorized></AuthorizeRouteView>
+        <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="@typeof(Layout.MainLayout)">
+            <FluentCard Class="empty-state">
+                <div class="empty-icon">◎</div>
+                <h1>Map area not found</h1>
+                <p>The requested geospatial view is not available.</p>
+            </FluentCard>
+        </LayoutView>
+    </NotFound>
+</Router></CascadingAuthenticationState>

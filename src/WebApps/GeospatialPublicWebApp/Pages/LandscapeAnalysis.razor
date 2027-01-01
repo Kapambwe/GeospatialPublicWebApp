@@ -1,0 +1,156 @@
+@page "/landscape-analysis"
+@using System.Text.Json
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@implements IAsyncDisposable
+@inject ILandscapeAnalysisService LandscapeService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+
+<PageTitle>Landscape analysis | GeoAtlas</PageTitle>
+@if (error is not null) { <FluentMessageBar Intent="MessageIntent.Error">@error</FluentMessageBar> }
+@if (loading && items.Count == 0) { <FluentProgressRing /> <p class="loading-hint">Loading published landscape indicators…</p> }
+@if (qualityReports.Count > 0) { <div class="analysis-metrics">@foreach (var report in qualityReports) { <FluentCard><div class="card-kicker">@report.Indicator</div><h2>@report.PublishedCount</h2><p>@report.QualityStatuses · updated @(report.LatestPublishedAt?.ToString("dd MMM yyyy") ?? "not published")</p></FluentCard> }</div> }
+@if (authoritativeLayers.Count > 0) { <FluentCard Class="catalogue-table"><div class="card-kicker">AUTHORITATIVE CONTEXT</div><h3>Published reference layers</h3>@foreach (var layer in authoritativeLayers) { <div class="catalogue-row"><span><strong>@layer.LayerName</strong><small>@layer.Domain · @layer.SourceSystem</small></span><span>@layer.QualityStatus</span><span>@layer.GeometryType · EPSG:@layer.Srid</span><span>@(layer.LastRefreshedAt?.ToString("dd MMM yyyy") ?? "not refreshed")</span><span>@(string.IsNullOrWhiteSpace(layer.PmTilesUrl) ? "GeoJSON" : $"PMTiles · {layer.PmTilesPublishedAt?.ToString("dd MMM yyyy") ?? "published"}")</span></div>}</FluentCard> }
+@if (lineage.Count > 0) { <FluentCard Class="catalogue-table"><div class="card-kicker">SOURCE LINEAGE</div><h3>How each published result was produced</h3>@foreach (var item in lineage.Take(25)) { <div class="catalogue-row"><span><strong>@item.Indicator</strong><small>@item.ObservedAt.ToString("dd MMM yyyy")</small></span><span>@item.AlgorithmVersion</span><span>@item.Quality</span><span>Run: @item.ProcessingRunId</span></div>}</FluentCard> }
+@if (integrations.Count > 0) { <FluentCard Class="catalogue-table"><div class="card-kicker">DOMAIN CONSUMERS</div><h3>Who uses these published indicators</h3>@foreach (var item in integrations) { <div class="catalogue-row"><span><strong>@item.Application</strong><small>@item.Role</small></span><span>@item.Access</span><span>@string.Join(", ", item.Indicators)</span></div>}</FluentCard> }
+@if (infrastructure.Count > 0) { <FluentCard Class="catalogue-table"><div class="card-kicker">INFRASTRUCTURE ACCESS</div><h3>Service accessibility and asset condition</h3>@foreach (var asset in infrastructure.Take(25)) { <div class="catalogue-row"><span><strong>@asset.AssetType</strong><small>@asset.AssetId</small></span><span>@asset.AccessibilityClass</span><span>@asset.ConditionStatus</span><span>@asset.QualityStatus</span></div>}</FluentCard> }
+@if (degradation.Count > 0) { <FluentCard Class="catalogue-table"><div class="card-kicker">DEGRADATION CONTEXT</div><h3>Condition and probable-cause screening</h3>@foreach (var item in degradation.Take(25)) { <div class="catalogue-row"><span><strong>@item.Severity</strong><small>@item.ObservationId</small></span><span>@item.ProbableCause</span><span>@item.RestorationPriority</span><span>@item.Uncertainty · @item.QualityStatus</span></div>}</FluentCard> }
+
+@code {
+    private const string MapId = "geoatlas-bg-map";
+    private string indicator = string.Empty;
+    private bool loading;
+    private bool mapInitialized;
+    private bool contextLoading;
+    private bool h3Visible;
+    private string? error;
+    private IReadOnlyList<LandscapeAnalysisItem> items = [];
+    private IReadOnlyList<LandscapeQualityReport> qualityReports = [];
+    private IReadOnlyList<AuthoritativeLandscapeLayer> authoritativeLayers = [];
+    private IReadOnlyList<LandscapeLineageItem> lineage = [];
+    private IReadOnlyList<LandscapeIntegration> integrations = [];
+    private IReadOnlyList<LandscapeInfrastructureAsset> infrastructure = [];
+    private IReadOnlyList<LandscapeDegradationObservation> degradation = [];
+    private readonly HashSet<string> renderedPmTilesLayers = new(StringComparer.Ordinal);
+    private bool panelRegistered;
+    private string DownloadUrl => $"api/public/geospatial/landscape-analysis/download?format=geojson&indicator={Uri.EscapeDataString(indicator)}";
+    private async Task DownloadMethodologyAsync() { if (string.IsNullOrWhiteSpace(indicator)) return; var methodology = await LandscapeService.GetMethodologyAsync(indicator); if (methodology is not null) await MapInterop.DownloadTextAsync($"{indicator}-methodology.json", JsonSerializer.Serialize(methodology), "application/json"); }
+    private async Task DownloadQualityReportAsync() { var report = await LandscapeService.GetQualityReportAsync(); if (report is not null) await MapInterop.DownloadTextAsync("landscape-quality-report.json", JsonSerializer.Serialize(report), "application/json"); }
+    private async Task DownloadLineageAsync() { var manifest = await LandscapeService.GetLineageAsync(indicator); await MapInterop.DownloadTextAsync("landscape-lineage.json", JsonSerializer.Serialize(manifest), "application/json"); }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        mapInitialized = true;
+        BottomPanel.SetTabs([new BottomPanelTab("landscape-controls", "Analysis controls", ControlsContent)]);
+        panelRegistered = true;
+        // Reuses shared #geoatlas-bg-map
+        _ = LoadAsync();
+    }
+
+    private RenderFragment ControlsContent => @<div class="geo-bottom-controls landscape-bottom-controls">
+        <div class="geo-bottom-section landscape-intro-section">
+            <div class="geo-bottom-kicker">LANDSCAPE ANALYSIS</div>
+            <strong>How places are changing</strong>
+            <span>Explore generalized satellite-derived indicators for urban growth, infrastructure review, settlement density, and land degradation.</span>
+        </div>
+        <div class="geo-bottom-section landscape-filter-section">
+            <div class="geo-bottom-kicker">LANDSCAPE ANALYSIS · FILTERS</div>
+            <FluentSelect TOption="string" @bind-Value="indicator" Label="Indicator">
+                <FluentOption TOption="string" Value="">All indicators</FluentOption>
+                <FluentOption TOption="string" Value="urban-expansion-candidate">Urban expansion</FluentOption>
+                <FluentOption TOption="string" Value="infrastructure-gap-candidate">Infrastructure gaps</FluentOption>
+                <FluentOption TOption="string" Value="population-density-candidate">Settlement density</FluentOption>
+                <FluentOption TOption="string" Value="land-degradation-candidate">Land degradation</FluentOption>
+            </FluentSelect>
+            <FluentButton Appearance="Appearance.Accent" Disabled="@loading" @onclick="LoadAsync">@(loading ? "Loading…" : "Apply filter")</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" Disabled="@loading" @onclick="ToggleH3Async">@(h3Visible ? "Hide H3" : "Show H3")</FluentButton>
+        </div>
+        <div class="geo-bottom-section landscape-actions-section">
+            <div class="geo-bottom-kicker">DOWNLOADS</div>
+            <FluentButton Appearance="Appearance.Outline" Disabled="@(string.IsNullOrWhiteSpace(indicator))" @onclick="DownloadMethodologyAsync">Methodology</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" Href="@DownloadUrl">GeoJSON</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" @onclick="DownloadQualityReportAsync">Quality report</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" @onclick="DownloadLineageAsync">Lineage</FluentButton>
+        </div>
+        <div class="geo-bottom-section landscape-context-section">
+            <div class="geo-bottom-kicker">ADDITIONAL CONTEXT</div>
+            <FluentButton Appearance="Appearance.Outline" Disabled="@contextLoading" @onclick="LoadReferenceContextAsync">Reference layers (@authoritativeLayers.Count)</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" Disabled="@contextLoading" @onclick="LoadLineageAsync">Source lineage (@lineage.Count)</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" Disabled="@contextLoading" @onclick="LoadConsumersAsync">Domain consumers (@integrations.Count)</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" Disabled="@contextLoading" @onclick="LoadInfrastructureAsync">Infrastructure access (@infrastructure.Count)</FluentButton>
+            <FluentButton Appearance="Appearance.Outline" Disabled="@contextLoading" @onclick="LoadDegradationAsync">Degradation context (@degradation.Count)</FluentButton>
+        </div>
+    </div>;
+
+    private async Task LoadAsync()
+    {
+        loading = true; error = null;
+        try
+        {
+            var itemsTask = LandscapeService.GetAsync(indicator, 100);
+            var qualityTask = LandscapeService.GetQualityAsync();
+            await Task.WhenAll(itemsTask, qualityTask);
+            items = await itemsTask;
+            qualityReports = await qualityTask;
+            foreach (var layerId in renderedPmTilesLayers.ToArray()) await MapInterop.RemovePmTilesLayerAsync(MapId, layerId);
+            renderedPmTilesLayers.Clear();
+            await MapInterop.RemoveLayerAsync(MapId, "p10-analysis");
+            var features = items.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => JsonSerializer.Deserialize<JsonElement>($"{{\"type\":\"Feature\",\"geometry\":{x.GeometryJson},\"properties\":{{\"indicator\":\"{x.Indicator}\",\"quality\":\"{x.Quality}\"}}}}" )).ToArray();
+            if (features.Length > 0) await MapInterop.AddGeoJsonAsync(MapId, "p10-analysis", new GeoJsonFeatureCollection(features), new LayerStyle("#7c3aed", "#a78bfa", .24, 2));
+            if (h3Visible) await RenderH3Async();
+        }
+        catch (Exception ex) { error = $"P10 analysis could not be loaded: {ex.Message}"; }
+        finally { loading = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    private async Task LoadOptionalAsync<T>(Func<Task<IReadOnlyList<T>>> loader, Action<IReadOnlyList<T>> assign)
+    {
+        if (contextLoading) return;
+        contextLoading = true;
+        try { assign(await loader()); }
+        catch (Exception ex) { error = $"Additional context could not be loaded: {ex.Message}"; }
+        finally { contextLoading = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    private Task LoadLineageAsync() => LoadOptionalAsync(() => LandscapeService.GetLineageAsync(indicator), value => lineage = value);
+    private Task LoadConsumersAsync() => LoadOptionalAsync(() => LandscapeService.GetIntegrationsAsync(), value => integrations = value);
+    private Task LoadInfrastructureAsync() => LoadOptionalAsync(() => LandscapeService.GetInfrastructureAsync(), value => infrastructure = value);
+    private Task LoadDegradationAsync() => LoadOptionalAsync(() => LandscapeService.GetDegradationAsync(), value => degradation = value);
+
+    private async Task LoadReferenceContextAsync()
+    {
+        if (contextLoading) return;
+        contextLoading = true;
+        try
+        {
+            authoritativeLayers = await LandscapeService.GetLayersAsync();
+            foreach (var layer in authoritativeLayers.Where(x => !string.IsNullOrWhiteSpace(x.PmTilesUrl) && !string.IsNullOrWhiteSpace(x.PmTilesRuntimeUrl)))
+            {
+                await MapInterop.AddPmTilesLayerAsync(MapId, new PublicTileLayer(layer.LayerId, layer.PmTilesUrl!, "#2563eb", 0, 14, $"© {layer.SourceSystem}", layer.PmTilesRuntimeUrl));
+                renderedPmTilesLayers.Add(layer.LayerId);
+            }
+        }
+        catch (Exception ex) { error = $"Reference context could not be loaded: {ex.Message}"; }
+        finally { contextLoading = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    private async Task ToggleH3Async() { h3Visible = !h3Visible; if (h3Visible) await RenderH3Async(); else await MapInterop.RemoveLayerAsync(MapId, "p10-h3"); }
+    private async Task RenderH3Async()
+    {
+        var cells = await LandscapeService.GetH3Async(indicator, 8);
+        var features = cells.Where(x => !string.IsNullOrWhiteSpace(x.GeometryJson)).Select(x => { using var doc = JsonDocument.Parse(x.GeometryJson!); return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = doc.RootElement, properties = new { h3Cell = x.H3Cell, indicator = x.Indicator, value = x.Value, unit = x.Unit, quality = x.Quality.ToString() } }); }).ToArray();
+        await MapInterop.RemoveLayerAsync(MapId, "p10-h3");
+        if (features.Length > 0) await MapInterop.AddGeoJsonAsync(MapId, "p10-h3", new GeoJsonFeatureCollection(features), new LayerStyle("#0f766e", "#14b8a6", .10, 1));
+    }
+
+    public void Dispose()
+    {
+        if (panelRegistered) BottomPanel.SetTabs([]);
+    }
+
+    public async ValueTask DisposeAsync() { if (mapInitialized) { foreach (var layerId in renderedPmTilesLayers) await MapInterop.RemovePmTilesLayerAsync(MapId, layerId); await MapInterop.RemoveLayerAsync(MapId, "p10-analysis"); await MapInterop.RemoveLayerAsync(MapId, "p10-h3"); } }
+}

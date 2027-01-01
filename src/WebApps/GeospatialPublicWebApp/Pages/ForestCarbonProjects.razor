@@ -1,0 +1,63 @@
+@page "/forest/carbon-projects"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@inject IForestCarbonService CarbonService
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+
+<PageTitle>Forest carbon projects | GeoAtlas</PageTitle>
+<FluentStack Orientation="Orientation.Vertical" Style="padding:24px; max-width:1200px; margin:auto;">
+    <div class="page-heading"><div><div class="eyebrow">FOREST CARBON AND MRV</div><h1>Public carbon projects</h1><p>Publication-safe project summaries. Projected reductions and issued credits are reported separately and are not a substitute for independent verification.</p></div></div>
+    @if (loading) { <FluentProgressRing /> }
+    else if (projects.Count == 0) { <FluentMessageBar Intent="MessageIntent.Info">No published carbon projects are available.</FluentMessageBar> }
+    else
+    {
+        <FluentDataGrid Items="projects.AsQueryable()" TGridItem="PublicForestCarbonProject">
+            <PropertyColumn Property="@(x => x.ProjectName)" Title="Project" />
+            <PropertyColumn Property="@(x => x.Province)" Title="Province" />
+            <PropertyColumn Property="@(x => x.ProjectType)" Title="Type" />
+            <PropertyColumn Property="@(x => x.Status)" Title="Status" />
+            <PropertyColumn Property="@(x => x.ProjectedEmissionReductions)" Title="Projected tCO₂e" />
+            <PropertyColumn Property="@(x => x.TotalCarbonCreditsIssued)" Title="Issued tCO₂e" />
+            <PropertyColumn Property="@(x => x.CommunitySharePercentage)" Title="Community share %" />
+        </FluentDataGrid>
+        <h2>Issued registry credits</h2>
+        @if (credits.Count == 0) { <p>No issued, retired, or cancelled public registry credits are available.</p> } else { <FluentDataGrid Items="credits.AsQueryable()" TGridItem="PublicForestCarbonCredit"><PropertyColumn Property="@(x => x.SerialNumber)" Title="Serial" /><PropertyColumn Property="@(x => x.ProjectName)" Title="Project" /><PropertyColumn Property="@(x => x.VintageYear)" Title="Vintage" /><PropertyColumn Property="@(x => x.QuantityTonnesCO2e)" Title="Quantity tCO₂e" /><PropertyColumn Property="@(x => x.Standard)" Title="Standard" /><PropertyColumn Property="@(x => x.Status)" Title="Status" /></FluentDataGrid> }
+    }
+</FluentStack>
+
+@code {
+    private IReadOnlyList<PublicForestCarbonProject> projects = [];
+    private IReadOnlyList<PublicForestCarbonCredit> credits = [];
+    private bool loading = true;
+    private string projectStatus = string.Empty;
+    private string province = string.Empty;
+    private string creditStatus = string.Empty;
+    private int? vintageYear;
+    private bool panelRegistered;
+    protected override void OnInitialized() { BottomPanel.SetContent(CarbonFilters); panelRegistered = true; }
+    private RenderFragment CarbonFilters => @<div class="geo-bottom-controls">
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">PROJECT FILTERS</div><label>Status<select @bind="projectStatus"><option value="">All statuses</option><option>Registered</option><option>Active</option><option>Completed</option></select></label><label>Province<input @bind="province" placeholder="All provinces" /></label></div>
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">CREDIT REGISTER</div><label>Status<select @bind="creditStatus"><option value="">All statuses</option><option>Issued</option><option>Retired</option><option>Cancelled</option></select></label><label>Vintage year<input type="number" @bind="vintageYear" placeholder="Any year" /></label></div>
+        <div class="geo-bottom-section"><FluentButton Appearance="Appearance.Accent" Disabled="@loading" @onclick="LoadAsync">@(loading ? "Loading…" : "Apply filters")</FluentButton><span>@projects.Count projects · @credits.Count credit records</span></div>
+    </div>;
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            var projectsTask = CarbonService.SearchProjectsAsync(projectStatus, province);
+            var creditsTask = CarbonService.SearchCreditsAsync(creditStatus, vintageYear);
+            await Task.WhenAll(projectsTask, creditsTask);
+            projects = await projectsTask;
+            credits = await creditsTask;
+        }
+        finally { loading = false; }
+    }
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+    public void Dispose() { if (panelRegistered) BottomPanel.SetContent(null); }
+}

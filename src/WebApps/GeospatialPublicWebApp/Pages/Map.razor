@@ -1,0 +1,80 @@
+@page "/map"
+@implements IAsyncDisposable
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@using System.Text.Json
+@inject IGeospatialLayerService LayerService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+@implements IDisposable
+<PageTitle>Unified map | GeoAtlas</PageTitle>
+
+<div class="geo-attribution-bar">
+    Published feature map · @status
+</div>
+
+<div class="geo-scale-bar">
+    <span><strong>@layers.Count</strong> layers | @loadedData.Values.Sum(d => d.Features.Count) features</span>
+</div>
+@code {
+    private IReadOnlyList<PublicMapLayer> layers = [];
+    private string status = "Loading layers…";
+    private string search = string.Empty;
+    private bool initialized;
+    private readonly Dictionary<string, bool> visibleLayers = new();
+    private readonly Dictionary<string, double> opacities = new();
+    private readonly Dictionary<string, GeoJsonFeatureCollection> loadedData = new();
+    private bool panelRegistered;
+    protected override async Task OnInitializedAsync() { layers = await LayerService.GetLayersAsync(); foreach (var layer in layers) { visibleLayers[layer.Id] = layer.DefaultVisible; opacities[layer.Id] = 1; } }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || initialized) return;
+        initialized = true;
+        BottomPanel.SetTabs([new BottomPanelTab("map-layers", "Layers", LayersContent), new BottomPanelTab("map-search", "Search", SearchContent)]);
+        panelRegistered = true;
+        await LoadLayersAsync();
+    }
+
+    private RenderFragment LayersContent => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">MAP LAYERS</div>@foreach (var layer in layers) { <LayerRow Label="@layer.Name" Color="@layer.Color" Opacity="@opacities.GetValueOrDefault(layer.Id, 1)" Visible="@visibleLayers.GetValueOrDefault(layer.Id, true)" VisibleChanged="@(value => ToggleLayerAsync(layer, value))" OpacityChanged="@(value => SetOpacityAsync(layer, value))" /> }</div><div class="geo-bottom-section"><FluentButton Appearance="Appearance.Outline" Disabled="@(!loadedData.Any())" @onclick="ExportViewAsync">Export visible features</FluentButton></div></div>;
+    private RenderFragment SearchContent => @<div class="geo-bottom-controls"><div class="geo-bottom-section"><div class="geo-bottom-kicker">SEARCH FEATURES</div><FluentTextField Placeholder="Search place or feature" @bind-Value="search" /><FluentButton Appearance="Appearance.Accent" Style="width:100%;" @onclick="LoadLayersAsync">Apply filters</FluentButton></div></div>;
+    private async Task LoadLayersAsync()
+    {
+        foreach (var layer in layers)
+        {
+            var data = await LayerService.QueryLayerAsync(layer.Id, new SpatialQuery(Search: search, PageSize: 100));
+            loadedData[layer.Id] = data;
+            if (visibleLayers.GetValueOrDefault(layer.Id, layer.DefaultVisible))
+            {
+                await MapInterop.RemoveLayerAsync("geoatlas-bg-map", layer.Id);
+                await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", layer.Id, data, new LayerStyle(layer.Color, layer.Color, opacities.GetValueOrDefault(layer.Id, 1)));
+            }
+            else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", layer.Id);
+        }
+        status = $"{visibleLayers.Count(x => x.Value)} of {layers.Count} published layers visible";
+    }
+    private async Task ToggleLayerAsync(PublicMapLayer layer, bool visible)
+    {
+        visibleLayers[layer.Id] = visible;
+        if (visible)
+        {
+            var data = await LayerService.QueryLayerAsync(layer.Id, new SpatialQuery(Search: search, PageSize: 100));
+            loadedData[layer.Id] = data;
+            await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", layer.Id, data, new LayerStyle(layer.Color, layer.Color, opacities.GetValueOrDefault(layer.Id, 1)));
+        }
+        else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", layer.Id);
+        status = $"{visibleLayers.Count(x => x.Value)} of {layers.Count} layers visible";
+    }
+    private async Task SetOpacityAsync(PublicMapLayer layer, double opacity) { opacities[layer.Id] = opacity; if (initialized && visibleLayers.GetValueOrDefault(layer.Id, true)) await MapInterop.SetLayerOpacityAsync("geoatlas-bg-map", layer.Id, opacity); }
+    private async Task ExportViewAsync()
+    {
+        var visible = loadedData.Where(x => visibleLayers.GetValueOrDefault(x.Key, true)).SelectMany(x => x.Value.Features).ToArray();
+        var content = JsonSerializer.Serialize(new GeoJsonFeatureCollection(visible));
+        await MapInterop.DownloadTextAsync($"geoatlas-map-{DateTime.UtcNow:yyyyMMdd-HHmm}.geojson", content);
+    }
+    // MainLayout owns the shared map. The layer pages use stable layer IDs and
+    // replace their own overlays when activated, so navigation must not dispose it.
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public void Dispose() { if (panelRegistered) BottomPanel.SetTabs([]); }
+}
+

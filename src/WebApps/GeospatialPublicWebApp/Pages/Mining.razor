@@ -1,0 +1,97 @@
+@page "/mining"
+@using GeospatialPublicWebApp.Models
+@using GeospatialPublicWebApp.Services
+@using GeospatialPublicWebApp.Services.Interfaces
+@using System.Text.Json
+@inject IMiningService MiningService
+@inject IMapInteropService MapInterop
+@inject BottomPanelState BottomPanel
+@implements IAsyncDisposable
+<PageTitle>Mining cadastre | GeoAtlas</PageTitle>
+<div class="geo-attribution-bar">Published mining boundaries · generalized geometry only</div>
+@code {
+    private string search = string.Empty;
+    private IReadOnlyList<MiningPublicBlock> blocks = [];
+    private IReadOnlyList<MiningDisturbanceObservation> disturbances = [];
+    private IReadOnlyList<MiningComplianceSnapshot> compliance = [];
+    private IReadOnlyList<MiningProductivityObservation> productivity = [];
+    private IReadOnlyList<MiningAlternativeCauseAssessment> alternativeCauses = [];
+    private IReadOnlyList<MiningH3BoundaryCell> h3 = [];
+    private IReadOnlyList<MiningRasterTimelineScene> rasterTimeline = [];
+    private bool h3Visible;
+    private bool rasterVisible;
+    private bool isLoading = true;
+    private string? error;
+    private bool mapInitialized;
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        mapInitialized = true;
+        // Reuses shared #geoatlas-bg-map
+        await RenderMapAsync();
+    }
+    private async Task LoadAsync()
+    {
+        isLoading = true; error = null;
+        try { blocks = (await MiningService.SearchBlocksAsync(search)).Items; disturbances = await MiningService.GetDisturbanceAsync(); compliance = await MiningService.GetComplianceAsync(); productivity = await MiningService.GetProductivityAsync(); alternativeCauses = await MiningService.GetAlternativeCausesAsync(); h3 = await MiningService.GetH3Async(); rasterTimeline = await MiningService.GetRasterTimelineAsync(); if (mapInitialized) await RenderMapAsync(); }
+        catch (Exception ex) { error = $"Mining data could not be loaded: {ex.Message}"; }
+        finally { isLoading = false; }
+    }
+    private async Task RenderMapAsync()
+    {
+        var features = blocks.Select(x => BuildFeature(x)).Where(x => x.ValueKind != JsonValueKind.Undefined).ToArray();
+        await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", "mining-public-blocks", new GeoJsonFeatureCollection(features), new LayerStyle("#f4b942", "#936a00", .35));
+        if (h3Visible) await MapInterop.AddGeoJsonAsync("geoatlas-bg-map", "mining-public-h3", new GeoJsonFeatureCollection(h3.Where(x => !string.IsNullOrWhiteSpace(x.BoundaryGeoJson)).Select(BuildH3Feature).ToArray()), new LayerStyle("#f97316", "#9a3412", .18));
+        if (rasterVisible && rasterTimeline.Count >= 2 && rasterTimeline.Take(2).All(x => x.PubliclyRenderable && Uri.TryCreate(x.TileUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps))
+        {
+            await MapInterop.AddRasterLayerAsync("geoatlas-bg-map", "mining-raster-before", rasterTimeline[0].TileUrl!, rasterTimeline[0].Source, .55);
+            await MapInterop.AddRasterLayerAsync("geoatlas-bg-map", "mining-raster-after", rasterTimeline[1].TileUrl!, rasterTimeline[1].Source, .55);
+        }
+    }
+    private async Task ToggleH3Async() { h3Visible = !h3Visible; if (h3Visible) await RenderMapAsync(); else await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "mining-public-h3"); }
+    private async Task ToggleRasterTimelineAsync() { rasterVisible = !rasterVisible; if (rasterVisible) await RenderMapAsync(); else { await MapInterop.RemoveRasterLayerAsync("geoatlas-bg-map", "mining-raster-before"); await MapInterop.RemoveRasterLayerAsync("geoatlas-bg-map", "mining-raster-after"); } }
+    private static JsonElement BuildH3Feature(MiningH3BoundaryCell cell) { using var geometry = JsonDocument.Parse(cell.BoundaryGeoJson!); return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { cell = cell.Cell, resolution = cell.Resolution, activity = cell.ActivityValue } }); }
+    private static JsonElement BuildFeature(MiningPublicBlock block)
+    {
+        if (string.IsNullOrWhiteSpace(block.GeometryJson)) return default;
+        try
+        {
+            using var geometry = JsonDocument.Parse(block.GeometryJson);
+            return JsonSerializer.SerializeToElement(new { type = "Feature", geometry = geometry.RootElement, properties = new { id = block.PublicId, name = block.BlockName, licence = block.Properties.LicenceNumber, commodity = block.Properties.Commodity, status = block.Properties.LicenceStatus, h3Cells = block.H3Cells } });
+        }
+        catch (JsonException) { return default; }
+    }
+    public async ValueTask DisposeAsync() { BottomPanel.SetContent(null); if (mapInitialized) { await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "mining-public-blocks"); await MapInterop.RemoveLayerAsync("geoatlas-bg-map", "mining-public-h3"); await MapInterop.RemoveRasterLayerAsync("geoatlas-bg-map", "mining-raster-before"); await MapInterop.RemoveRasterLayerAsync("geoatlas-bg-map", "mining-raster-after"); } }
+
+    protected override void OnInitialized() => BottomPanel.SetContent(BottomContent);
+
+    private RenderFragment BottomContent => __builder =>
+    {
+        <div class="geo-bottom-section" style="min-width:240px;">
+            <div class="geo-bottom-kicker">MINING CADASTRE · SEARCH</div>
+            <div style="display:flex;gap:6px;">
+                <input @bind="search" @bind:event="oninput" placeholder="Search block, commodity, licence"
+                       style="flex:1;padding:5px 8px;background:var(--geo-bg-canvas);color:var(--geo-text-primary);border:1px solid var(--geo-border);border-radius:4px;font-size:12px;" />
+                <button type="button" @onclick="LoadAsync"
+                        style="padding:5px 10px;background:var(--geo-accent);color:#04141d;font-weight:600;border:none;border-radius:4px;cursor:pointer;font-size:12px;">Search</button>
+            </div>
+            <div style="font-size:11.5px;color:var(--geo-text-secondary);">
+                Blocks: <strong>@blocks.Count</strong> · Area: <strong>@blocks.Sum(x => x.Properties.AreaHectares ?? 0).ToString("N0") ha</strong> · Disturbance: <strong>@disturbances.Sum(x => x.AffectedHectares).ToString("N1") ha</strong>
+            </div>
+        </div>
+        <div class="geo-bottom-section" style="flex:1;min-width:0;max-height:130px;overflow-y:auto;">
+            <div class="geo-bottom-kicker">PUBLISHED BLOCKS</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                @foreach (var block in blocks.Take(6))
+                {
+                    <div style="padding:5px 8px;background:rgba(86,194,230,0.08);border:1px solid var(--geo-border);border-radius:4px;font-size:11.5px;">
+                        <strong>@block.BlockName</strong> · @block.Properties.Commodity · <span style="color:var(--geo-accent);">@block.Properties.LicenceStatus</span>
+                    </div>
+                }
+            </div>
+        </div>
+        <div class="geo-bottom-section"><div class="geo-bottom-kicker">MAP LAYERS</div><FluentButton Appearance="Appearance.Outline" Href="map">Unified map</FluentButton><button type="button" class="geo-bottom-tab @(h3Visible ? "is-active" : "")" @onclick="ToggleH3Async">@(h3Visible ? "✓ H3" : "H3")</button><button type="button" class="geo-bottom-tab @(rasterVisible ? "is-active" : "")" @onclick="ToggleRasterTimelineAsync">@(rasterVisible ? "✓ Timeline" : "Timeline")</button></div>
+    };
+}
+
