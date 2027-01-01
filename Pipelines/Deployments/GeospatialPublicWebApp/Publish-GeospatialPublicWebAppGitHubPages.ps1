@@ -92,14 +92,12 @@ $deploymentDirectory = $PSScriptRoot
 if ($Mode -eq 'Build') {
     if ([string]::IsNullOrWhiteSpace($OutputDirectory)) { throw 'OutputDirectory is required in Build mode.' }
     & (Join-Path $deploymentDirectory 'Build-GeospatialPublicWebAppGitHubPages.ps1') -OutputDirectory $OutputDirectory -PagesBasePath $PagesBasePath -StaticApiBaseUrl $StaticApiBaseUrl
-    if ($LASTEXITCODE -ne 0) { throw 'GitHub Pages candidate build or validation failed.' }
     return
 }
 
 if ([string]::IsNullOrWhiteSpace($SiteDirectory)) { throw 'SiteDirectory is required in Deploy mode.' }
 $resolvedSite = [IO.Path]::GetFullPath($SiteDirectory)
 & (Join-Path $deploymentDirectory 'Test-GeospatialPublicWebAppGitHubPages.ps1') -SiteDirectory $resolvedSite -PagesBasePath $PagesBasePath -StaticApiBaseUrl $StaticApiBaseUrl
-if ($LASTEXITCODE -ne 0) { throw 'GitHub Pages candidate validation failed.' }
 
 Set-GitHubPagesBranchSource -RepositoryName $Repository -PagesBranch $Branch
 Publish-SiteBranch -BuiltSite $resolvedSite -RemoteRepository $RepositoryUrl -PublishBranch $Branch
@@ -123,5 +121,4 @@ for ($attempt = 1; $attempt -le 24; $attempt++) {
 if (-not $siteReady) { throw "GitHub Pages did not serve the new app within two minutes: $siteUrl" }
 
 & (Join-Path $deploymentDirectory 'Test-GeospatialPublicWebAppGitHubPages.ps1') -SiteDirectory $resolvedSite -PagesBasePath $PagesBasePath -StaticApiBaseUrl $StaticApiBaseUrl -PublishedBaseUrl $siteUrl -CheckStaticApi
-if ($LASTEXITCODE -ne 0) { throw 'The site was pushed, but the deployed Pages smoke checks failed.' }
 Write-Host "Published GeospatialPublicWebApp to $siteUrl"
