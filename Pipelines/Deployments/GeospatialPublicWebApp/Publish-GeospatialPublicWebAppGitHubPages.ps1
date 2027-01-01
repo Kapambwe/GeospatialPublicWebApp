@@ -105,6 +105,23 @@ Set-GitHubPagesBranchSource -RepositoryName $Repository -PagesBranch $Branch
 Publish-SiteBranch -BuiltSite $resolvedSite -RemoteRepository $RepositoryUrl -PublishBranch $Branch
 
 $siteUrl = [uri]"https://$($Repository.Split('/')[0]).github.io/$($Repository.Split('/')[1])/"
+$publishedRoot = $siteUrl.AbsoluteUri.TrimEnd('/')
+$siteReady = $false
+for ($attempt = 1; $attempt -le 24; $attempt++) {
+    try {
+        $response = Invoke-WebRequest -Uri "$publishedRoot/" -TimeoutSec 15
+        if ($response.StatusCode -eq 200 -and $response.Content.Contains("<base href=`"$PagesBasePath`" />")) {
+            $siteReady = $true
+            break
+        }
+    }
+    catch {
+        Write-Host "Waiting for GitHub Pages to publish the branch (attempt $attempt of 24)."
+    }
+    Start-Sleep -Seconds 5
+}
+if (-not $siteReady) { throw "GitHub Pages did not serve the new app within two minutes: $siteUrl" }
+
 & (Join-Path $deploymentDirectory 'Test-GeospatialPublicWebAppGitHubPages.ps1') -SiteDirectory $resolvedSite -PagesBasePath $PagesBasePath -StaticApiBaseUrl $StaticApiBaseUrl -PublishedBaseUrl $siteUrl -CheckStaticApi
 if ($LASTEXITCODE -ne 0) { throw 'The site was pushed, but the deployed Pages smoke checks failed.' }
 Write-Host "Published GeospatialPublicWebApp to $siteUrl"
