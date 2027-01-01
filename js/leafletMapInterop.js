@@ -142,6 +142,7 @@ export function clear(id) {
 export function dispose(id) {
   const state = maps.get(id);
   if (!state) return;
+  unregisterMapClick(id);
   clear(id);
   state.map.remove();
   maps.delete(id);
@@ -167,17 +168,24 @@ export function syncUrlHash(id, state) {
 export function registerMapClick(id, dotNetRef) {
   const entry = maps.get(id);
   if (!entry) return;
-  if (entry.mapClickHandler) entry.map.off("click", entry.mapClickHandler);
-  entry.mapClickHandler = (e) => {
-    dotNetRef.invokeMethodAsync("OnMapClicked", e.latlng.lat, e.latlng.lng);
+  if (entry.mapClickHandler) entry.map.getContainer().removeEventListener("click", entry.mapClickHandler, true);
+  const container = entry.map.getContainer();
+  entry.mapClickHandler = event => {
+    if (event.button !== 0) return;
+    const bounds = container.getBoundingClientRect();
+    const point = L.point(event.clientX - bounds.left, event.clientY - bounds.top);
+    const coordinate = entry.map.containerPointToLatLng(point);
+    dotNetRef.invokeMethodAsync("OnMapClicked", coordinate.lat, coordinate.lng);
   };
-  entry.map.on("click", entry.mapClickHandler);
+  // Capture before Leaflet feature handlers, popups, or plugins can stop
+  // propagation. Identify must run whether users click a polygon or bare map.
+  container.addEventListener("click", entry.mapClickHandler, true);
 }
 
 export function unregisterMapClick(id) {
   const entry = maps.get(id);
   if (!entry?.mapClickHandler) return;
-  entry.map.off("click", entry.mapClickHandler);
+  entry.map.getContainer().removeEventListener("click", entry.mapClickHandler, true);
   entry.mapClickHandler = null;
 }
 
