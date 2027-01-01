@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#071922" />
+    <title>GeoAtlas</title>
+    <base href="/GeospatialPublicWebApp/" />
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://unpkg.com" crossorigin />
+    <link rel="preconnect" href="https://server.arcgisonline.com" crossorigin />
+    <link rel="dns-prefetch" href="https://unpkg.com" />
+    <link rel="dns-prefetch" href="https://server.arcgisonline.com" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous" />
+    <link href="GeospatialPublicWebApp.styles.css" rel="stylesheet" />
+    <link href="css/geospatial.css" rel="stylesheet" />
+</head>
+<body>
+    <div id="app"><div class="boot">Loading GeoAtlas…</div></div>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+    <script src="_framework/blazor.webassembly.js" autostart="false"></script>
+    <script>
+        Blazor.start({ loadBootResource: (type, name, defaultUri, integrity) => {
+            if (type === "dotnetjs") return defaultUri;
+            return fetch(defaultUri, { integrity, cache: "no-cache" }).then(response => {
+                if (!response.ok) throw new Error(`Unable to load ${name} (${response.status})`);
+                return response;
+            });
+        }});
+    </script>
+</body>
+</html>
+
