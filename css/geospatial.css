@@ -1180,6 +1180,250 @@ body {
   border-left: 2px solid var(--geo-accent);
 }
 
+.forest-explorer-page {
+  position: relative;
+  z-index: 1;
+  max-width: 1180px;
+  margin: 20px auto 100px;
+  padding: 0 20px;
+  color: var(--geo-text-primary);
+  pointer-events: none;
+}
+
+.forest-explorer-page > * {
+  pointer-events: auto;
+}
+
+.forest-result-panel {
+  max-width: min(760px, calc(100vw - 32px));
+  margin-top: 12px;
+  padding: 18px;
+  border: 1px solid var(--geo-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--geo-bg-panel) 92%, transparent);
+}
+
+.forest-explorer-page .geo-page-heading,
+.forest-explorer-page .geo-results-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.forest-explorer-page h1,
+.forest-explorer-page h2,
+.forest-explorer-page p {
+  margin-top: 0;
+}
+
+.forest-explorer-page h1 {
+  margin-bottom: 8px;
+  font-size: clamp(25px, 3vw, 36px);
+}
+
+.forest-explorer-page .geo-eyebrow,
+.forest-explorer-page .geo-results-heading p {
+  margin-bottom: 6px;
+  color: var(--geo-text-muted);
+  font-size: 12px;
+}
+
+.forest-map-legend,
+.forest-detail-actions,
+.forest-flyout-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--geo-text-secondary);
+  font-size: 12px;
+}
+
+.forest-map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.forest-map-legend i {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #62c987;
+  background: rgb(39 131 75 / 22%);
+  border-radius: 3px;
+}
+
+.forest-map-legend i.forest-map-legend-selected {
+  border-color: #e5a93d;
+  background: rgb(248 250 252 / 52%);
+}
+
+.forest-selection-detail {
+  margin-top: 12px;
+  padding: 12px;
+  background: rgb(8 18 28 / 92%);
+  border: 1px solid var(--geo-border);
+  border-radius: var(--geo-radius-sm);
+  backdrop-filter: blur(8px);
+}
+
+.forest-selection-detail h3 {
+  margin: 0 0 10px;
+  color: var(--geo-text-primary);
+}
+
+.forest-selection-detail dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.forest-selection-detail dl div {
+  min-width: 0;
+}
+
+.forest-selection-detail dt {
+  color: var(--geo-text-muted);
+  font-size: 11px;
+}
+
+.forest-selection-detail dd {
+  margin: 2px 0 0;
+  color: var(--geo-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.forest-governance-context {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--geo-border);
+}
+
+.forest-governance-context h4 {
+  margin: 0 0 8px;
+  color: var(--geo-text-primary);
+  font-size: 13px;
+}
+
+.forest-governance-context dl {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.forest-governance-context p,
+.forest-governance-unavailable {
+  color: var(--geo-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.forest-detail-actions {
+  margin-top: 12px;
+}
+
+.forest-bottom-controls {
+  align-items: stretch;
+  gap: 16px;
+}
+
+.forest-flyout-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 230px;
+  max-width: 340px;
+}
+
+.forest-flyout-section > a {
+  color: var(--geo-accent);
+  font-size: 13px;
+}
+
+.forest-flyout-results {
+  flex: 1 1 360px !important;
+  min-width: min(360px, 80vw) !important;
+  max-width: 620px !important;
+}
+
+.forest-flyout-result-list {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 2px;
+}
+
+.forest-identify-candidates {
+  display: grid;
+  gap: 6px;
+  max-height: 160px;
+  overflow: auto;
+  padding: 2px;
+}
+
+.forest-result-option {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  color: var(--geo-text-primary);
+  text-align: left;
+  background: var(--geo-bg-canvas);
+  border: 1px solid var(--geo-border);
+  border-radius: var(--geo-radius-sm);
+  cursor: pointer;
+}
+
+.forest-result-option span,
+.forest-identify-message,
+.forest-flyout-pagination span {
+  color: var(--geo-text-secondary);
+  font-size: 12px;
+}
+
+.forest-result-option.is-selected {
+  border-color: var(--geo-accent);
+  box-shadow: inset 3px 0 0 var(--geo-accent);
+}
+
+.forest-result-option:focus-visible,
+.forest-flyout-pagination button:focus-visible {
+  outline: 2px solid var(--geo-accent);
+  outline-offset: 2px;
+}
+
+.forest-flyout-pagination {
+  justify-content: space-between;
+}
+
+@media (max-width: 700px) {
+  .forest-explorer-page {
+    margin-top: 12px;
+    padding: 12px;
+  }
+
+  .forest-explorer-page .geo-page-heading,
+  .forest-explorer-page .geo-results-heading {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .forest-result-panel {
+    max-width: calc(100vw - 24px);
+  }
+
+  .forest-selection-detail dl {
+    grid-template-columns: 1fr;
+  }
+
+  .forest-flyout-section,
+  .forest-flyout-results {
+    min-width: min(290px, 84vw) !important;
+  }
+}
+
 .landscape-bottom-controls .landscape-filter-section {
   display: grid;
   grid-template-columns: minmax(190px, 1.5fr) repeat(2, auto);

@@ -169,7 +169,7 @@ export function syncUrlHash(id, state) {
   params.set("mapCenter", `${c.lng.toFixed(5)},${c.lat.toFixed(5)},${z}`);
   if (state?.mode) params.set("mode", state.mode);
   if (state?.year) params.set("year", state.year);
-  for (const key of ["waterTypes", "waterProvince", "waterDistrict", "waterSearch", "waterPage", "waterSelected", "waterSelectedType"]) {
+  for (const key of ["waterTypes", "waterProvince", "waterDistrict", "waterSearch", "waterPage", "waterSelected", "waterSelectedType", "forestSearch", "forestProvince", "forestDistrict", "forestStatus", "forestSort", "forestPage", "forestSelected"]) {
     const value = state?.[key];
     if (value === undefined || value === null || value === "") params.delete(key);
     else params.set(key, String(value));
