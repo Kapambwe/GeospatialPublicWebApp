@@ -186,24 +186,22 @@ export async function registerMapClick(id, dotNetRef) {
     entry = maps.get(id);
   }
   if (!entry) throw new Error(`Map '${id}' was not initialized before its click handler could be registered.`);
-  if (entry.mapClickHandler) entry.map.getContainer().removeEventListener("click", entry.mapClickHandler, true);
+  if (entry.mapClickHandler) entry.map.off("click", entry.mapClickHandler);
   const container = entry.map.getContainer();
   entry.mapClickHandler = event => {
-    if (event.button !== 0) return;
-    const bounds = container.getBoundingClientRect();
-    const point = L.point(event.clientX - bounds.left, event.clientY - bounds.top);
-    const coordinate = entry.map.containerPointToLatLng(point);
-    dotNetRef.invokeMethodAsync("OnMapClicked", coordinate.lat, coordinate.lng);
+    if (event.originalEvent?.button !== undefined && event.originalEvent.button !== 0) return;
+    dotNetRef.invokeMethodAsync("OnMapClicked", event.latlng.lat, event.latlng.lng);
   };
-  // Capture before Leaflet feature handlers, popups, or plugins can stop
-  // propagation. Identify must run whether users click a polygon or bare map.
-  container.addEventListener("click", entry.mapClickHandler, true);
+  // Use Leaflet's normalized map event and coordinates so both bare-map and
+  // bubbling GeoJSON feature clicks identify the same geographic location.
+  entry.map.on("click", entry.mapClickHandler);
+  container.dataset.geoatlasMapClick = "ready";
 }
 
 export function unregisterMapClick(id) {
   const entry = maps.get(id);
   if (!entry?.mapClickHandler) return;
-  entry.map.getContainer().removeEventListener("click", entry.mapClickHandler, true);
+  entry.map.off("click", entry.mapClickHandler);
   entry.mapClickHandler = null;
 }
 
