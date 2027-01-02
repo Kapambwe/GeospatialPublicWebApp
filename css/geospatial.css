@@ -1365,6 +1365,16 @@ body {
 .water-type-options { display: grid; grid-template-columns: repeat(2, minmax(100px, 1fr)); gap: 8px; color: var(--geo-text-secondary); font-size: 12px; }
 .water-type-options label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .water-filter-panel p { max-width: 34ch; margin: 0; color: var(--geo-text-secondary); font-size: 12px; line-height: 1.5; }
+.water-filter-panel input[type="search"] { width: 100%; min-width: 0; padding: 8px 10px; color: var(--geo-text-primary); background: var(--geo-bg-canvas); border: 1px solid var(--geo-border); border-radius: 6px; }
+.water-map-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; color: var(--geo-text-secondary); font-size: 12px; }
+.water-map-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.water-map-legend-swatch { width: 11px; height: 11px; flex: 0 0 11px; border-radius: 3px; background: var(--water-type-color); }
+.water-map-legend-count { color: var(--geo-text-muted); font-variant-numeric: tabular-nums; }
+.water-resources-page .water-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 12px; color: var(--geo-text-secondary); font-size: 13px; }
+.water-resources-page .water-pagination button:disabled { opacity: .45; cursor: not-allowed; }
+.water-resources-page .water-observations { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--geo-border); }
+.water-resources-page .water-observations h3 { margin: 0 0 8px; font-size: 16px; }
+.water-resources-page .water-observations p { color: var(--geo-text-secondary); font-size: 13px; }
 
 @media (max-width: 650px) {
   .water-resources-page { margin-top: 12px; padding: 0 12px; }
