@@ -174,12 +174,18 @@ export function syncUrlHash(id, state) {
     if (value === undefined || value === null || value === "") params.delete(key);
     else params.set(key, String(value));
   }
-  window.history.replaceState(null, "", `#${params.toString()}`);
+  window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${params.toString()}`);
 }
 
-export function registerMapClick(id, dotNetRef) {
-  const entry = maps.get(id);
-  if (!entry) return;
+export async function registerMapClick(id, dotNetRef) {
+  // Layout and route components render independently. Wait for MainLayout's
+  // asynchronous initialize() instead of silently dropping the first handler.
+  let entry = maps.get(id);
+  for (let attempt = 0; !entry && attempt < 60; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    entry = maps.get(id);
+  }
+  if (!entry) throw new Error(`Map '${id}' was not initialized before its click handler could be registered.`);
   if (entry.mapClickHandler) entry.map.getContainer().removeEventListener("click", entry.mapClickHandler, true);
   const container = entry.map.getContainer();
   entry.mapClickHandler = event => {
