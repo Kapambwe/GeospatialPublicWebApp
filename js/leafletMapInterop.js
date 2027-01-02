@@ -187,14 +187,31 @@ export async function registerMapClick(id, dotNetRef) {
   }
   if (!entry) throw new Error(`Map '${id}' was not initialized before its click handler could be registered.`);
   if (entry.mapClickHandler) entry.map.off("click", entry.mapClickHandler);
+  if (entry.mapDomClickHandler) entry.map.getContainer().removeEventListener("click", entry.mapDomClickHandler, true);
   const container = entry.map.getContainer();
+  let lastDispatchAt = 0;
+  const dispatchIdentify = (lat, lng) => {
+    const now = performance.now();
+    if (now - lastDispatchAt < 100) return;
+    lastDispatchAt = now;
+    container.dataset.geoatlasMapClickCount = String(Number(container.dataset.geoatlasMapClickCount || 0) + 1);
+    dotNetRef.invokeMethodAsync("OnMapClicked", lat, lng);
+  };
   entry.mapClickHandler = event => {
     if (event.originalEvent?.button !== undefined && event.originalEvent.button !== 0) return;
-    dotNetRef.invokeMethodAsync("OnMapClicked", event.latlng.lat, event.latlng.lng);
+    dispatchIdentify(event.latlng.lat, event.latlng.lng);
   };
-  // Use Leaflet's normalized map event and coordinates so both bare-map and
-  // bubbling GeoJSON feature clicks identify the same geographic location.
+  entry.mapDomClickHandler = event => {
+    if (event.button !== 0) return;
+    const bounds = container.getBoundingClientRect();
+    const point = L.point(event.clientX - bounds.left, event.clientY - bounds.top);
+    const coordinate = entry.map.containerPointToLatLng(point);
+    dispatchIdentify(coordinate.lat, coordinate.lng);
+  };
+  // Leaflet's map event covers its normal click path; the capture listener
+  // also preserves identify when a plugin stops a feature click from bubbling.
   entry.map.on("click", entry.mapClickHandler);
+  container.addEventListener("click", entry.mapDomClickHandler, true);
   container.dataset.geoatlasMapClick = "ready";
 }
 
@@ -202,7 +219,9 @@ export function unregisterMapClick(id) {
   const entry = maps.get(id);
   if (!entry?.mapClickHandler) return;
   entry.map.off("click", entry.mapClickHandler);
+  if (entry.mapDomClickHandler) entry.map.getContainer().removeEventListener("click", entry.mapDomClickHandler, true);
   entry.mapClickHandler = null;
+  entry.mapDomClickHandler = null;
 }
 
 export function invalidateSize(id) {
