@@ -708,7 +708,10 @@ body {
   overflow: hidden;
   padding: clamp(16px, 2.4vw, 30px);
   scrollbar-gutter: stable;
-  pointer-events: auto;
+  /* Let blank areas fall through to the interactive shared map. The page's
+     content child keeps pointer input, while unobstructed map margins remain
+     clickable for identify and pan/zoom gestures. */
+  pointer-events: none;
 }
 
 .main-content.is-content-route .main-content-canvas > * {
