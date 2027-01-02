@@ -195,7 +195,10 @@ export async function registerMapClick(id, dotNetRef) {
     if (now - lastDispatchAt < 100) return;
     lastDispatchAt = now;
     container.dataset.geoatlasMapClickCount = String(Number(container.dataset.geoatlasMapClickCount || 0) + 1);
-    dotNetRef.invokeMethodAsync("OnMapClicked", lat, lng);
+    dotNetRef.invokeMethodAsync("OnMapClicked", lat, lng).catch(error => {
+      container.dataset.geoatlasMapClickError = String(error?.message ?? error).slice(0, 240);
+      console.error("Water map identify callback failed", error);
+    });
   };
   entry.mapClickHandler = event => {
     if (event.originalEvent?.button !== undefined && event.originalEvent.button !== 0) return;
